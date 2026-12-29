@@ -87,9 +87,18 @@ private enum class BillsDestination { LIST, DETAIL, EDITOR }
 
 @Composable
 fun BillsScreen(
+    initialEditorOpen: Boolean = false,
+    onEditorOpened: () -> Unit = {},
     viewModel: BillsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(initialEditorOpen, uiState.isLoading, uiState.household?.id) {
+        if (initialEditorOpen && !uiState.isLoading && uiState.household != null) {
+            viewModel.openCreate()
+            onEditorOpened()
+        }
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val destination = when {
         uiState.editorOpen -> BillsDestination.EDITOR

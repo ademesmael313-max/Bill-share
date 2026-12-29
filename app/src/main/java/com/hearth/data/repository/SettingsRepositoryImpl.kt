@@ -54,10 +54,18 @@ class SettingsRepositoryImpl @Inject constructor(
         }
     }
 
+    override fun observeRemindersEnabled(): Flow<Boolean> =
+        dataStore.data.map { prefs -> prefs[KEY_REMINDERS_ENABLED] ?: false }
+
+    override suspend fun setRemindersEnabled(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_REMINDERS_ENABLED] = enabled }
+    }
+
     private companion object {
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val KEY_ACTIVE_HOUSEHOLD_ID = stringPreferencesKey("active_household_id")
+        val KEY_REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")
     }
 }

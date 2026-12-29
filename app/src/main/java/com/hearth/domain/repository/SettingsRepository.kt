@@ -26,4 +26,9 @@ interface SettingsRepository {
     fun observeActiveHouseholdId(): Flow<String?>
 
     suspend fun setActiveHouseholdId(householdId: String?)
+
+    /** Chore reminders are opt-in; no permission or worker is scheduled by default. */
+    fun observeRemindersEnabled(): Flow<Boolean>
+
+    suspend fun setRemindersEnabled(enabled: Boolean)
 }

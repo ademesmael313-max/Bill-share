@@ -1,5 +1,10 @@
 package com.hearth.feature.settings
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -33,12 +39,14 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.core.content.ContextCompat
 import com.hearth.R
 import com.hearth.core.design.component.HearthLoadingState
 import com.hearth.core.design.theme.HearthTheme
 import com.hearth.domain.model.CurrencyCode
 import com.hearth.domain.model.Household
 import com.hearth.domain.repository.ThemeMode
+import com.hearth.worker.ReminderWorker
 
 @Composable
 fun SettingsScreen(
@@ -47,6 +55,35 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            viewModel.onRemindersEnabledChanged(true)
+            ReminderWorker.schedule(context)
+        } else {
+            viewModel.onRemindersEnabledChanged(false)
+            ReminderWorker.cancel(context)
+        }
+    }
+    val onRemindersEnabledChanged: (Boolean) -> Unit = { enabled ->
+        if (!enabled) {
+            viewModel.onRemindersEnabledChanged(false)
+            ReminderWorker.cancel(context)
+        } else if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            // Permission is requested only as a direct result of opting in.
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.onRemindersEnabledChanged(true)
+            ReminderWorker.schedule(context)
+        }
+    }
 
     SettingsContent(
         uiState = uiState,
@@ -54,6 +91,7 @@ fun SettingsScreen(
         onOpenGallery = onOpenGallery,
         onThemeModeSelected = viewModel::onThemeModeSelected,
         onDynamicColorChanged = viewModel::onDynamicColorChanged,
+        onRemindersEnabledChanged = onRemindersEnabledChanged,
     )
 }
 
@@ -65,6 +103,7 @@ fun SettingsContent(
     onOpenGallery: (() -> Unit)?,
     onThemeModeSelected: (ThemeMode) -> Unit,
     onDynamicColorChanged: (Boolean) -> Unit,
+    onRemindersEnabledChanged: (Boolean) -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -148,6 +187,28 @@ fun SettingsContent(
                         Switch(
                             checked = uiState.dynamicColor,
                             onCheckedChange = onDynamicColorChanged,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_reminders_title),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_reminders_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = uiState.remindersEnabled,
+                            onCheckedChange = onRemindersEnabledChanged,
                         )
                     }
                 }

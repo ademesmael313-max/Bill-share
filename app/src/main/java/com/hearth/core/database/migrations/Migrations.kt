@@ -67,3 +67,57 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         database.execSQL("ALTER TABLE settlements ADD COLUMN reversalReason TEXT")
     }
 }
+
+/** Room v4 → v5: chore metadata, member away ranges, and immutable history. */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL(
+            "ALTER TABLE chores ADD COLUMN icon TEXT NOT NULL DEFAULT 'chore'",
+        )
+        database.execSQL(
+            "ALTER TABLE chores ADD COLUMN participantsCsv TEXT NOT NULL DEFAULT ''",
+        )
+        database.execSQL(
+            "ALTER TABLE chores ADD COLUMN startDateEpochMillis INTEGER NOT NULL DEFAULT 0",
+        )
+        database.execSQL(
+            "ALTER TABLE chores ADD COLUMN effortPoints INTEGER NOT NULL DEFAULT 1",
+        )
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS away_periods (" +
+                "id TEXT NOT NULL, " +
+                "householdId TEXT NOT NULL, " +
+                "memberId TEXT NOT NULL, " +
+                "startDateEpochMillis INTEGER NOT NULL, " +
+                "endDateEpochMillis INTEGER NOT NULL, " +
+                "createdAt INTEGER NOT NULL, " +
+                "updatedAt INTEGER NOT NULL, " +
+                "deletedAt INTEGER, " +
+                "PRIMARY KEY(id))",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_away_periods_householdId ON away_periods (householdId)",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_away_periods_memberId ON away_periods (memberId)",
+        )
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS chore_completions (" +
+                "id TEXT NOT NULL, " +
+                "choreId TEXT NOT NULL, " +
+                "householdId TEXT NOT NULL, " +
+                "memberId TEXT NOT NULL, " +
+                "performedAtEpochMillis INTEGER NOT NULL, " +
+                "dueDateEpochMillis INTEGER NOT NULL, " +
+                "type TEXT NOT NULL, " +
+                "createdAt INTEGER NOT NULL, " +
+                "PRIMARY KEY(id))",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_chore_completions_choreId ON chore_completions (choreId)",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_chore_completions_householdId ON chore_completions (householdId)",
+        )
+    }
+}

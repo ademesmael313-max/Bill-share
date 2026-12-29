@@ -3,6 +3,8 @@ package com.hearth.domain.repository
 import com.hearth.core.common.Result
 import com.hearth.domain.model.Balance
 import com.hearth.domain.model.Chore
+import com.hearth.domain.model.ChoreCompletion
+import com.hearth.domain.model.MemberAway
 import com.hearth.domain.model.CurrencyCode
 import com.hearth.domain.model.Expense
 import com.hearth.domain.model.Household
@@ -37,6 +39,10 @@ interface HouseholdRepository {
     fun observeSettlements(householdId: String): Flow<List<Settlement>>
 
     fun observeChores(householdId: String): Flow<List<Chore>>
+
+    fun observeChoreCompletions(householdId: String): Flow<List<ChoreCompletion>>
+
+    fun observeAwayPeriods(householdId: String): Flow<List<MemberAway>>
 
     /** Balances include archived and soft-deleted members so financial history is not lost. */
     fun observeBalances(householdId: String): Flow<List<Balance>>
@@ -108,4 +114,33 @@ interface HouseholdRepository {
     ): Result<Settlement>
 
     suspend fun addChore(chore: Chore): Result<Chore>
+
+    /** Snapshot reads used by the atomic chore action methods. */
+    suspend fun choreSnapshot(choreId: String): Chore?
+
+    suspend fun householdAwaySnapshot(householdId: String): List<MemberAway>
+
+    suspend fun markChoreDone(
+        choreId: String,
+        performedByMemberId: String,
+        atEpochMillis: Long,
+    ): Result<Chore>
+
+    suspend fun skipChore(
+        choreId: String,
+        skippedForMemberId: String,
+        atEpochMillis: Long,
+    ): Result<Chore>
+
+    suspend fun swapChoreTurns(
+        choreId: String,
+        firstMemberId: String,
+        secondMemberId: String,
+    ): Result<Chore>
+
+    suspend fun addAwayPeriod(awayPeriod: MemberAway): Result<MemberAway>
+
+    suspend fun updateAwayPeriod(awayPeriod: MemberAway): Result<MemberAway>
+
+    suspend fun deleteAwayPeriod(awayPeriodId: String, atEpochMillis: Long): Result<Unit>
 }
