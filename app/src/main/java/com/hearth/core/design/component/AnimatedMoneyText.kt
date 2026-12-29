@@ -85,5 +85,5 @@ private fun interpolateMoney(start: Long, end: Long, step: Int): Long {
         0,
         RoundingMode.HALF_UP,
     )
-    return startValue.add(offset).toBigInteger().longValue()
+    return startValue.add(offset).toBigInteger().toLong()
 }

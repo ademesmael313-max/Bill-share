@@ -46,7 +46,7 @@ class FirebaseHouseholdAccountRepository @Inject constructor(
         val functions = services.functions ?: error("Firebase is not configured")
         val wasPaused = syncManager.pauseForAccountOperation()
         try {
-            functions.httpsCallable("leaveHousehold")
+            functions.getHttpsCallable("leaveHousehold")
                 .call(mapOf("householdId" to householdId)).await()
         } catch (error: Throwable) {
             if (!wasPaused) syncManager.resumeAfterAccountOperation()
@@ -73,7 +73,7 @@ class FirebaseHouseholdAccountRepository @Inject constructor(
         val uid = auth.currentUser?.uid ?: error("Sign in required")
         val wasPaused = syncManager.pauseForAccountOperation()
         try {
-            functions.httpsCallable("deleteAccount").call(emptyMap<String, Any>()).await()
+            functions.getHttpsCallable("deleteAccount").call(emptyMap<String, Any>()).await()
         } catch (error: Throwable) {
             // A failed remote request must not destroy the local retry queue.
             // Do not reopen a session paused by an earlier cleanup failure.

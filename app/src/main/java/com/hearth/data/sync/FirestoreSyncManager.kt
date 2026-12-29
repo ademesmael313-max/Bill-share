@@ -677,7 +677,7 @@ class FirestoreSyncManager @Inject constructor(
     }
 
     private fun timestampMillis(value: Any?): Long? = when (value) {
-        is com.google.firebase.firestore.Timestamp -> value.toDate().time
+        is com.google.firebase.Timestamp -> value.toDate().time
         is java.util.Date -> value.time
         is Number -> value.toLong()
         else -> null

@@ -4,9 +4,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.weight
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Home
@@ -107,104 +109,105 @@ fun MainShell(
                 else -> error("Unknown navigation tab")
             }
         }
-        Scaffold(
-            navigationRail = {
-                if (useNavigationRail) {
-                    TabNavigation(
-                        currentTabIndex = currentTabIndex,
-                        animationsEnabled = animationsEnabled,
-                        vertical = true,
-                        onSelect = ::selectTab,
-                    )
-                }
-            },
-            bottomBar = {
-                if (!useNavigationRail) {
-                    TabNavigation(
-                        currentTabIndex = currentTabIndex,
-                        animationsEnabled = animationsEnabled,
-                        vertical = false,
-                        onSelect = ::selectTab,
-                    )
-                }
-            },
-        ) { padding ->
-            NavHost(
-                navController = navController,
-                startDestination = HomeRoute,
-                modifier = Modifier.padding(padding),
-                enterTransition = {
-                    fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled))
+        Row(modifier = Modifier.fillMaxSize()) {
+            if (useNavigationRail) {
+                TabNavigation(
+                    currentTabIndex = currentTabIndex,
+                    animationsEnabled = animationsEnabled,
+                    vertical = true,
+                    onSelect = ::selectTab,
+                )
+            }
+            Scaffold(
+                modifier = Modifier.weight(1f),
+                bottomBar = {
+                    if (!useNavigationRail) {
+                        TabNavigation(
+                            currentTabIndex = currentTabIndex,
+                            animationsEnabled = animationsEnabled,
+                            vertical = false,
+                            onSelect = ::selectTab,
+                        )
+                    }
                 },
-                exitTransition = {
-                    fadeOut(animationSpec = HearthMotion.standardTween(animationsEnabled))
-                },
-                popEnterTransition = {
-                    fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled))
-                },
-                popExitTransition = {
-                    fadeOut(animationSpec = HearthMotion.standardTween(animationsEnabled))
-                },
-            ) {
-                composable<HomeRoute> {
-                    HomeScreen(
-                        onOpenSettings = {
-                            navController.navigate(SettingsRoute) {
-                                popUpTo(HomeRoute) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        onOpenHousehold = onOpenHousehold,
-                        onAddExpense = {
-                            openBillsEditor = true
-                            navController.navigate(BillsRoute) {
-                                popUpTo(HomeRoute) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        onAddChore = {
-                            openChoreCreator = true
-                            navController.navigate(ChoresRoute) {
-                                popUpTo(HomeRoute) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                    )
-                }
-                composable<BillsRoute> {
-                    BillsScreen(
-                        initialEditorOpen = openBillsEditor,
-                        onEditorOpened = { openBillsEditor = false },
-                    )
-                }
-                composable<BalancesRoute> {
-                    BalancesScreen(
-                        onOpenBills = {
-                            navController.navigate(BillsRoute) {
-                                popUpTo(HomeRoute) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                    )
-                }
-                composable<ChoresRoute> {
-                    ChoresScreen(
-                        initialCreateOpen = openChoreCreator,
-                        onCreateOpened = { openChoreCreator = false },
-                    )
-                }
-                composable<SettingsRoute> {
-                    SettingsScreen(
-                        onBack = null,
-                        onOpenGallery = onOpenGallery,
-                        onOpenAuth = onOpenAuth,
-                        onOpenInvite = onOpenInvite,
-                        onOpenActivity = onOpenActivity,
-                    )
+            ) { padding ->
+                NavHost(
+                    navController = navController,
+                    startDestination = HomeRoute,
+                    modifier = Modifier.padding(padding),
+                    enterTransition = {
+                        fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled))
+                    },
+                    exitTransition = {
+                        fadeOut(animationSpec = HearthMotion.standardTween(animationsEnabled))
+                    },
+                    popEnterTransition = {
+                        fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled))
+                    },
+                    popExitTransition = {
+                        fadeOut(animationSpec = HearthMotion.standardTween(animationsEnabled))
+                    },
+                ) {
+                    composable<HomeRoute> {
+                        HomeScreen(
+                            onOpenSettings = {
+                                navController.navigate(SettingsRoute) {
+                                    popUpTo(HomeRoute) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            onOpenHousehold = onOpenHousehold,
+                            onAddExpense = {
+                                openBillsEditor = true
+                                navController.navigate(BillsRoute) {
+                                    popUpTo(HomeRoute) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            onAddChore = {
+                                openChoreCreator = true
+                                navController.navigate(ChoresRoute) {
+                                    popUpTo(HomeRoute) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                        )
+                    }
+                    composable<BillsRoute> {
+                        BillsScreen(
+                            initialEditorOpen = openBillsEditor,
+                            onEditorOpened = { openBillsEditor = false },
+                        )
+                    }
+                    composable<BalancesRoute> {
+                        BalancesScreen(
+                            onOpenBills = {
+                                navController.navigate(BillsRoute) {
+                                    popUpTo(HomeRoute) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                        )
+                    }
+                    composable<ChoresRoute> {
+                        ChoresScreen(
+                            initialCreateOpen = openChoreCreator,
+                            onCreateOpened = { openChoreCreator = false },
+                        )
+                    }
+                    composable<SettingsRoute> {
+                        SettingsScreen(
+                            onBack = null,
+                            onOpenGallery = onOpenGallery,
+                            onOpenAuth = onOpenAuth,
+                            onOpenInvite = onOpenInvite,
+                            onOpenActivity = onOpenActivity,
+                        )
+                    }
                 }
             }
         }

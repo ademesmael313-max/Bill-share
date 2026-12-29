@@ -128,12 +128,13 @@ fun HouseholdContent(
             }
             else -> {
                 val activeMembers = uiState.members.filter { !it.isArchived }
+                val householdDescription = stringResource(R.string.a11y_household)
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
                         .semantics {
-                            contentDescription = stringResource(R.string.a11y_household)
+                            contentDescription = householdDescription
                         },
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(
                         start = 24.dp,

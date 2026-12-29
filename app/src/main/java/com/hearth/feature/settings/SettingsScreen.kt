@@ -148,6 +148,7 @@ fun SettingsContent(
                 modifier = Modifier.padding(padding),
             )
         } else {
+            val settingsDescription = stringResource(R.string.a11y_settings)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -155,7 +156,7 @@ fun SettingsContent(
                     .padding(padding)
                     .padding(horizontal = 24.dp, vertical = 16.dp)
                     .semantics {
-                        contentDescription = stringResource(R.string.a11y_settings)
+                        contentDescription = settingsDescription
                     },
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {

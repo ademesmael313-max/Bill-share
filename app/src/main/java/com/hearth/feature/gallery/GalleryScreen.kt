@@ -3,6 +3,7 @@ package com.hearth.feature.gallery
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -87,12 +88,13 @@ private fun GalleryContent(modifier: Modifier = Modifier) {
         )
     }
     var moneyAmount by remember { mutableStateOf(1250L) }
+    val galleryDescription = stringResource(R.string.a11y_gallery)
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .semantics {
-                contentDescription = stringResource(R.string.a11y_gallery)
+                contentDescription = galleryDescription
             },
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
             start = 24.dp,
@@ -230,7 +232,7 @@ private fun GalleryContent(modifier: Modifier = Modifier) {
 @Composable
 private fun GallerySection(
     title: String,
-    content: @Composable Column.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     Column {
         Text(

@@ -133,7 +133,7 @@ class HouseholdRepositoryImpl @Inject constructor(
         type: HouseholdType,
         currencyCode: CurrencyCode,
         memberName: String,
-        creatorAccountId: String? = null,
+        creatorAccountId: String?,
     ): Result<Household> = runCatchingResult {
         val household = newHousehold(name, currencyCode, type)
         val accountId = creatorAccountId?.trim()?.ifEmpty { null }

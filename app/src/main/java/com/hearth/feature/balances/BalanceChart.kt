@@ -49,10 +49,11 @@ fun BalanceChart(
     val maxAbsolute = balances.maxOfOrNull { balance ->
         if (balance.balanceMinor == Long.MIN_VALUE) Long.MAX_VALUE else abs(balance.balanceMinor)
     }?.coerceAtLeast(1L) ?: 1L
+    val chartDescription = stringResource(R.string.a11y_balance_chart)
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .semantics { contentDescription = stringResource(R.string.a11y_balance_chart) },
+            .semantics { contentDescription = chartDescription },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

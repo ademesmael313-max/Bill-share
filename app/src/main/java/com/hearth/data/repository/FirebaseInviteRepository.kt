@@ -19,7 +19,7 @@ class FirebaseInviteRepository @Inject constructor(
 
     override suspend fun createInvite(householdId: String): Result<Invite> = runCatching {
         val functions = services.functions ?: error("Firebase is not configured")
-        val result = functions.httpsCallable("createInvite")
+        val result = functions.getHttpsCallable("createInvite")
             .call(mapOf("householdId" to householdId)).await()
         val data = result.data as? Map<*, *> ?: error("Invalid invite response")
         Invite(
@@ -33,7 +33,7 @@ class FirebaseInviteRepository @Inject constructor(
 
     override suspend fun redeemInvite(code: String): Result<InviteRedemptionResult> = runCatching {
         val functions = services.functions ?: error("Firebase is not configured")
-        val result = functions.httpsCallable("redeemInvite")
+        val result = functions.getHttpsCallable("redeemInvite")
             .call(mapOf("code" to code.trim().uppercase())).await()
         val data = result.data as? Map<*, *> ?: error("Invalid invite response")
         val redemption = InviteRedemptionResult(
