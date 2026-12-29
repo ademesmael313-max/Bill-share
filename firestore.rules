@@ -15,6 +15,17 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/householdMembers/$(membershipDocId(householdId))).data.active == true;
     }
 
+    function isBootstrapCreator(householdId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/households/$(householdId))
+        && get(/databases/$(database)/documents/households/$(householdId)).data.createdByUid == request.auth.uid
+        && !exists(/databases/$(database)/documents/householdMembers/$(membershipDocId(householdId)));
+    }
+
+    function canReadHousehold(householdId) {
+      return isMember(householdId) || isBootstrapCreator(householdId);
+    }
+
     function validHouseholdWrite(householdId) {
       return isMember(householdId)
         && request.resource.data.householdId is string
@@ -22,15 +33,15 @@ service cloud.firestore {
     }
 
     match /households/{householdId} {
-      // existence checks are safe before bootstrap; existing documents still
-      // require active membership.
+      // Nonexistent documents are safe to probe; existing documents require
+      // active membership or the membership-less creator bootstrap state.
       allow get: if !exists(/databases/$(database)/documents/households/$(householdId))
-        || isMember(householdId);
+        || canReadHousehold(householdId);
       allow list: if isMember(householdId);
       allow create: if signedIn()
         && request.resource.data.householdId == householdId
         && request.resource.data.createdByUid == request.auth.uid;
-      allow update: if isMember(householdId)
+      allow update: if (isMember(householdId) || isBootstrapCreator(householdId))
         && request.resource.data.householdId == householdId
         && request.resource.data.createdByUid == resource.data.createdByUid;
       // Household deletion is never a client operation. A separate explicit
@@ -59,15 +70,17 @@ service cloud.firestore {
     }
 
     match /members/{memberId} {
-      allow read: if isMember(resource.data.householdId);
-      allow create: if validHouseholdWrite(request.resource.data.householdId);
+      allow read: if canReadHousehold(resource.data.householdId);
+      allow create: if validHouseholdWrite(request.resource.data.householdId)
+        && request.resource.data.get('accountId', null) == null;
       allow update: if validHouseholdWrite(request.resource.data.householdId)
-        && request.resource.data.householdId == resource.data.householdId;
+        && request.resource.data.householdId == resource.data.householdId
+        && request.resource.data.get('accountId', null) == resource.data.get('accountId', null);
       allow delete: if false;
     }
 
     match /expenses/{expenseId} {
-      allow read: if isMember(resource.data.householdId);
+      allow read: if canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       allow update: if validHouseholdWrite(request.resource.data.householdId)
         && request.resource.data.householdId == resource.data.householdId;
@@ -75,7 +88,7 @@ service cloud.firestore {
     }
 
     match /recurringBills/{billId} {
-      allow read: if isMember(resource.data.householdId);
+      allow read: if canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       allow update: if validHouseholdWrite(request.resource.data.householdId)
         && request.resource.data.householdId == resource.data.householdId;
@@ -83,7 +96,7 @@ service cloud.firestore {
     }
 
     match /settlements/{settlementId} {
-      allow read: if isMember(resource.data.householdId);
+      allow read: if canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       allow update: if validHouseholdWrite(request.resource.data.householdId)
         && request.resource.data.householdId == resource.data.householdId;
@@ -91,7 +104,7 @@ service cloud.firestore {
     }
 
     match /chores/{choreId} {
-      allow read: if isMember(resource.data.householdId);
+      allow read: if canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       allow update: if validHouseholdWrite(request.resource.data.householdId)
         && request.resource.data.householdId == resource.data.householdId;
@@ -99,7 +112,7 @@ service cloud.firestore {
     }
 
     match /awayPeriods/{awayId} {
-      allow read: if isMember(resource.data.householdId);
+      allow read: if canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       allow update: if validHouseholdWrite(request.resource.data.householdId)
         && request.resource.data.householdId == resource.data.householdId;
@@ -107,20 +120,34 @@ service cloud.firestore {
     }
 
     match /choreCompletions/{completionId} {
-      allow read: if isMember(resource.data.householdId);
+      allow read: if canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       // Completion history is immutable; only an identical JSON payload may be
       // rewritten while the server timestamp is refreshed during snapshot sync.
       allow update: if validHouseholdWrite(request.resource.data.householdId)
+        && request.resource.data.householdId == resource.data.householdId
         && request.resource.data.dataJson == resource.data.dataJson;
       allow delete: if false;
     }
 
     match /activity/{eventId} {
-      allow read: if isMember(resource.data.householdId);
-      allow create: if validHouseholdWrite(request.resource.data.householdId);
+      allow read: if canReadHousehold(resource.data.householdId);
+      allow create: if validHouseholdWrite(request.resource.data.householdId)
+        && (request.resource.data.actorUid == request.auth.uid
+          || (request.resource.data.actorUid == 'offline'
+            && request.resource.data.actorMemberId == ''));
+      // Snapshot retries may refresh serverUpdatedAt, but clients cannot
+      // rewrite the actor or the audited event contents.
       allow update: if validHouseholdWrite(request.resource.data.householdId)
-        && request.resource.data.householdId == resource.data.householdId;
+        && request.resource.data.householdId == resource.data.householdId
+        && request.resource.data.dataJson == resource.data.dataJson
+        && request.resource.data.actorUid == resource.data.actorUid
+        && request.resource.data.actorMemberId == resource.data.actorMemberId
+        && request.resource.data.action == resource.data.action
+        && request.resource.data.entityType == resource.data.entityType
+        && request.resource.data.entityId == resource.data.entityId
+        && request.resource.data.summary == resource.data.summary
+        && request.resource.data.createdAt == resource.data.createdAt;
       allow delete: if false;
     }
 

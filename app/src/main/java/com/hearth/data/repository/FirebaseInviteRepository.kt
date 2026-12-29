@@ -3,9 +3,9 @@ package com.hearth.data.repository
 import com.hearth.core.common.Result
 import com.hearth.data.firebase.FirebaseServices
 import com.hearth.data.firebase.await
+import com.hearth.data.sync.FirestoreSyncManager
 import com.hearth.domain.model.Invite
 import com.hearth.domain.model.InviteRedemptionResult
-import com.hearth.domain.repository.HouseholdRepository
 import com.hearth.domain.repository.InviteRepository
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
@@ -14,7 +14,7 @@ import javax.inject.Singleton
 @Singleton
 class FirebaseInviteRepository @Inject constructor(
     private val services: FirebaseServices,
-    private val householdRepository: HouseholdRepository,
+    private val syncManager: FirestoreSyncManager,
 ) : InviteRepository {
 
     override suspend fun createInvite(householdId: String): Result<Invite> = runCatching {
@@ -41,12 +41,9 @@ class FirebaseInviteRepository @Inject constructor(
             memberId = data["memberId"] as? String ?: error("Member is missing"),
             householdName = data["householdName"] as? String,
         )
-        val uid = services.auth?.currentUser?.uid
-        if (uid != null) {
-            // The Function has already claimed the remote placeholder. This also
-            // updates an already-downloaded local copy immediately.
-            householdRepository.linkMemberToAccount(redemption.memberId, uid)
-        }
+        // The Function owns the remote placeholder claim. Refresh Room from
+        // Firestore instead of failing redemption when no local copy exists.
+        syncManager.refreshHousehold(redemption.householdId)
         redemption
     }
 

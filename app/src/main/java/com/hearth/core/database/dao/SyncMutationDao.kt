@@ -38,6 +38,6 @@ interface SyncMutationDao {
     @Query("UPDATE sync_mutations SET status = 'PENDING', attempts = :attempts, lastError = :error WHERE id = :id")
     suspend fun markFailed(id: String, attempts: Int, error: String)
 
-    @Query("UPDATE sync_mutations SET status = 'DISCARDED', lastError = NULL WHERE status = 'PENDING'")
-    suspend fun discardPending()
+    @Query("UPDATE sync_mutations SET status = 'DISCARDED', lastError = NULL WHERE householdId = :householdId AND status = 'PENDING'")
+    suspend fun discardPendingForHousehold(householdId: String)
 }
