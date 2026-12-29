@@ -1,0 +1,42 @@
+package com.hearth.di
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.room.Room
+import com.hearth.core.database.HearthDatabase
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import java.io.File
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object DatabaseModule {
+
+    @Provides
+    @Singleton
+    fun provideDatabase(@ApplicationContext context: Context): HearthDatabase =
+        Room.databaseBuilder(
+            context,
+            HearthDatabase::class.java,
+            HearthDatabase.DATABASE_NAME,
+        ).build()
+
+    @Provides
+    @Singleton
+    fun provideDataStore(@ApplicationContext context: Context): DataStore<Preferences> =
+        PreferenceDataStoreFactory.create(
+            produceFile = { context.dataStoreFile("hearth.preferences_pb") },
+        )
+
+    private fun Context.dataStoreFile(name: String): File {
+        val dir = File(applicationContext.filesDir, "datastore")
+        if (!dir.exists()) dir.mkdirs()
+        return File(dir, name)
+    }
+}
