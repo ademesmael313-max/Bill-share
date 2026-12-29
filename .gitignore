@@ -9,3 +9,9 @@
 .cxx/
 *.apk
 *.aab
+/app/google-services.json
+/.firebaserc
+/node_modules/
+/functions/node_modules/
+/functions/lib/
+/firebase-debug.log

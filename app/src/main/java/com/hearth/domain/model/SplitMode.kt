@@ -1,6 +1,9 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
 /** How the expense total is divided between household members. */
+@Serializable
 enum class SplitMode {
     EQUAL,
     EXACT_AMOUNTS,

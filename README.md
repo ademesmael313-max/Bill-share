@@ -8,6 +8,10 @@ settle-up log, and recurring chores with automatic rotation.
 features. Premium (Phase 7) adds additional households and exportable
 PDF/CSV reports.
 
+## Phase 6 — Sign-in and multi-device sync
+
+Phase 6 adds optional Google and email/password authentication, offline-first Room sync, expiring household invites with placeholder-member claiming, server-timestamp conflict handling, activity history, leave-household, and user-only account deletion. Firestore security rules and emulator tests are included. See [PHASE6_FIREBASE.md](PHASE6_FIREBASE.md) for console setup, data structure, bootstrap ordering, and test commands. The app remains usable offline without `google-services.json`.
+
 ## Phase 2 — Household onboarding and member management
 
 Phase 2 adds a skippable three-page intro for bills, chores and settle-up,
@@ -32,9 +36,9 @@ account links and archive state are still present. The included instrumented
 
 Phase 1 delivers a runnable app shell with the full architecture, data layer,
 design system, bottom navigation and a debug component gallery. Expense
-creation, settle-up actions and chore completion UI arrive in later phases;
-Firebase Auth/Firestore (Phase 6) and Google Play Billing (Phase 7) are
-intentionally **not** included yet.
+creation, settle-up actions and chore completion UI arrive in later phases.
+Google Play Billing (Phase 7) is intentionally **not** included yet; optional
+Firebase Auth/Firestore sync is documented in Phase 6 above.
 
 Done when: the app launches, all four tabs switch smoothly, and the gallery
 looks correct in light and dark mode.
@@ -163,8 +167,8 @@ Home (balances/members/chores), Household (manage members) and Settings
 - Equal split only in Phase 1; custom splits arrive with expense creation.
 - Free plan = one household; the app does not yet enforce a household limit
   (no billing until Phase 7).
-- `ReminderWorker` is scheduled but does no sync work until Phase 6 (no
-  Firebase yet). Room remains the single source of truth.
+- `ReminderWorker` remains an opt-in reminder worker; `FirestoreSyncManager`
+  handles Phase 6 synchronization independently. Room remains the UI source of truth.
 - Money display uses the device locale via `NumberFormat`; storage is always
   `Long` minor units.
 - Versions are current stable as of late 2024 (AGP 8.5.2, Kotlin 2.0.20,

@@ -1,5 +1,7 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * A recurring chore with automatic round-robin rotation.
  *
@@ -7,6 +9,7 @@ package com.hearth.domain.model
  * explicit creation field for new records; legacy rows may leave it empty and
  * use [rotationOrder] instead. Dates are epoch millis.
  */
+@Serializable
 data class Chore(
     val id: String,
     val householdId: String,

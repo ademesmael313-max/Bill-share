@@ -1,9 +1,12 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * A settle-up payment: [fromMemberId] paid [toMemberId] [amountMinor].
  * Reversed payments remain in the log with an audit timestamp and reason.
  */
+@Serializable
 data class Settlement(
     val id: String,
     val householdId: String,

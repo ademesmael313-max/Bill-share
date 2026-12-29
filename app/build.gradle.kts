@@ -7,6 +7,25 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Offline development remains buildable without a Firebase project. Adding the
+// local google-services.json enables the normal generated Firebase resources.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+val googleServicesFile = file("google-services.json")
+val firebaseWebClientId = if (googleServicesFile.exists()) {
+    val root = groovy.json.JsonSlurper().parse(googleServicesFile) as Map<*, *>
+    val clients = root["client"] as? List<*> ?: emptyList<Any>()
+    clients.firstNotNullOfOrNull { client ->
+        val oauthClients = (client as? Map<*, *>)?.get("oauth_client") as? List<*> ?: emptyList<Any>()
+        oauthClients.firstOrNull { (it as? Map<*, *>)?.get("client_type")?.toString() == "3" }
+            ?.let { (it as Map<*, *>)["client_id"] as? String }
+    }.orEmpty()
+} else {
+    ""
+}
+
 android {
     // Keep generated R/BuildConfig in com.hearth to match the source and manifest.
     // The installed application id remains com.hearth.app.
@@ -19,6 +38,7 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
+        buildConfigField("String", "FIREBASE_WEB_CLIENT_ID", "\"$firebaseWebClientId\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -92,8 +112,15 @@ dependencies {
     // DataStore
     implementation(libs.androidx.datastore.preferences)
 
-    // WorkManager (reminders / background sync — no Firebase until Phase 6)
+    // WorkManager (opt-in reminders and background work)
     implementation(libs.androidx.work.runtime.ktx)
+
+    // Firebase is optional until google-services.json is supplied locally.
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.firebase.functions)
+    implementation(libs.play.services.auth)
 
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)

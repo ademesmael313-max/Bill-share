@@ -1,0 +1,138 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function membershipDocId(householdId) {
+      return householdId + '_' + request.auth.uid;
+    }
+
+    function isMember(householdId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/householdMembers/$(membershipDocId(householdId)))
+        && get(/databases/$(database)/documents/householdMembers/$(membershipDocId(householdId))).data.active == true;
+    }
+
+    function validHouseholdWrite(householdId) {
+      return isMember(householdId)
+        && request.resource.data.householdId is string
+        && request.resource.data.householdId == householdId;
+    }
+
+    match /households/{householdId} {
+      // existence checks are safe before bootstrap; existing documents still
+      // require active membership.
+      allow get: if !exists(/databases/$(database)/documents/households/$(householdId))
+        || isMember(householdId);
+      allow list: if isMember(householdId);
+      allow create: if signedIn()
+        && request.resource.data.householdId == householdId
+        && request.resource.data.createdByUid == request.auth.uid;
+      allow update: if isMember(householdId)
+        && request.resource.data.householdId == householdId
+        && request.resource.data.createdByUid == resource.data.createdByUid;
+      // Household deletion is never a client operation. A separate explicit
+      // administrator flow would be required for household-wide deletion.
+      allow delete: if false;
+    }
+
+    match /householdMembers/{membershipId} {
+      allow get: if !exists(/databases/$(database)/documents/householdMembers/$(membershipId))
+        || (signedIn() && (
+          resource.data.uid == request.auth.uid || isMember(resource.data.householdId)
+        ));
+      allow list: if signedIn() && (
+        resource.data.uid == request.auth.uid || isMember(resource.data.householdId)
+      );
+      // A household creator can bootstrap the first membership after the
+      // household document exists. All later membership changes are privileged.
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.householdId is string
+        && membershipDocId(request.resource.data.householdId) == membershipId
+        && request.resource.data.active == true
+        && get(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.createdByUid == request.auth.uid;
+      // Invitations, leaving, and account deletion are Function-only writes.
+      allow update, delete: if false;
+    }
+
+    match /members/{memberId} {
+      allow read: if isMember(resource.data.householdId);
+      allow create: if validHouseholdWrite(request.resource.data.householdId);
+      allow update: if validHouseholdWrite(request.resource.data.householdId)
+        && request.resource.data.householdId == resource.data.householdId;
+      allow delete: if false;
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if isMember(resource.data.householdId);
+      allow create: if validHouseholdWrite(request.resource.data.householdId);
+      allow update: if validHouseholdWrite(request.resource.data.householdId)
+        && request.resource.data.householdId == resource.data.householdId;
+      allow delete: if false;
+    }
+
+    match /recurringBills/{billId} {
+      allow read: if isMember(resource.data.householdId);
+      allow create: if validHouseholdWrite(request.resource.data.householdId);
+      allow update: if validHouseholdWrite(request.resource.data.householdId)
+        && request.resource.data.householdId == resource.data.householdId;
+      allow delete: if false;
+    }
+
+    match /settlements/{settlementId} {
+      allow read: if isMember(resource.data.householdId);
+      allow create: if validHouseholdWrite(request.resource.data.householdId);
+      allow update: if validHouseholdWrite(request.resource.data.householdId)
+        && request.resource.data.householdId == resource.data.householdId;
+      allow delete: if false;
+    }
+
+    match /chores/{choreId} {
+      allow read: if isMember(resource.data.householdId);
+      allow create: if validHouseholdWrite(request.resource.data.householdId);
+      allow update: if validHouseholdWrite(request.resource.data.householdId)
+        && request.resource.data.householdId == resource.data.householdId;
+      allow delete: if false;
+    }
+
+    match /awayPeriods/{awayId} {
+      allow read: if isMember(resource.data.householdId);
+      allow create: if validHouseholdWrite(request.resource.data.householdId);
+      allow update: if validHouseholdWrite(request.resource.data.householdId)
+        && request.resource.data.householdId == resource.data.householdId;
+      allow delete: if false;
+    }
+
+    match /choreCompletions/{completionId} {
+      allow read: if isMember(resource.data.householdId);
+      allow create: if validHouseholdWrite(request.resource.data.householdId);
+      // Completion history is immutable; only an identical JSON payload may be
+      // rewritten while the server timestamp is refreshed during snapshot sync.
+      allow update: if validHouseholdWrite(request.resource.data.householdId)
+        && request.resource.data.dataJson == resource.data.dataJson;
+      allow delete: if false;
+    }
+
+    match /activity/{eventId} {
+      allow read: if isMember(resource.data.householdId);
+      allow create: if validHouseholdWrite(request.resource.data.householdId);
+      allow update: if validHouseholdWrite(request.resource.data.householdId)
+        && request.resource.data.householdId == resource.data.householdId;
+      allow delete: if false;
+    }
+
+    // Raw invite codes are never readable or writable by clients. Cloud
+    // Functions use the Admin SDK to hash, create, redeem, and revoke them.
+    match /invites/{inviteId} {
+      allow read, create, update, delete: if false;
+    }
+
+    match /users/{uid} {
+      allow read, create, update: if signedIn() && request.auth.uid == uid;
+      allow delete: if false;
+    }
+  }
+}

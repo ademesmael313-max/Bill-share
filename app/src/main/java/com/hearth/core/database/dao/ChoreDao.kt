@@ -17,6 +17,9 @@ interface ChoreDao {
     @Query("SELECT * FROM chores WHERE householdId = :householdId AND deletedAt IS NULL")
     suspend fun getByHousehold(householdId: String): List<ChoreEntity>
 
+    @Query("SELECT * FROM chores WHERE householdId = :householdId")
+    suspend fun getAllByHousehold(householdId: String): List<ChoreEntity>
+
     @Query("SELECT * FROM chores WHERE id = :choreId")
     suspend fun getById(choreId: String): ChoreEntity?
 
@@ -28,4 +31,7 @@ interface ChoreDao {
 
     @Update
     suspend fun update(chore: ChoreEntity)
+
+    @Query("DELETE FROM chores WHERE householdId = :householdId")
+    suspend fun deleteByHousehold(householdId: String)
 }

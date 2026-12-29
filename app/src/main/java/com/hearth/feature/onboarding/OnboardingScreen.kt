@@ -69,6 +69,7 @@ import kotlinx.coroutines.delay
 fun OnboardingScreen(
     onHouseholdCreated: () -> Unit,
     startAtSetup: Boolean = false,
+    onOpenAuth: (() -> Unit)? = null,
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -94,13 +95,13 @@ fun OnboardingScreen(
             onBack = { showSetup = false },
         )
     } else {
-        OnboardingIntroContent(onContinue = { showSetup = true })
+        OnboardingIntroContent(onContinue = { showSetup = true }, onOpenAuth = onOpenAuth)
     }
 }
 
 /** Three skippable feature pages with a small parallax hero. */
 @Composable
-fun OnboardingIntroContent(onContinue: () -> Unit) {
+fun OnboardingIntroContent(onContinue: () -> Unit, onOpenAuth: (() -> Unit)? = null) {
     val animationsEnabled = rememberAnimationsEnabled()
     var page by rememberSaveable { mutableStateOf(0) }
     val parallax by animateFloatAsState(
@@ -130,6 +131,9 @@ fun OnboardingIntroContent(onContinue: () -> Unit) {
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.primary,
             )
+            if (onOpenAuth != null) {
+                HearthTextButton(onClick = onOpenAuth) { Text("Sign in / sync") }
+            }
             HearthTextButton(onClick = onContinue) {
                 Text(stringResource(R.string.onboarding_skip))
             }

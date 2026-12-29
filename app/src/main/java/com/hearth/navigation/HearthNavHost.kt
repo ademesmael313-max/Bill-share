@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.compose.NavHost
@@ -16,7 +17,10 @@ import com.hearth.R
 import com.hearth.core.design.HearthMotion
 import com.hearth.core.design.component.HearthLoadingState
 import com.hearth.core.design.rememberAnimationsEnabled
+import com.hearth.feature.activity.ActivityScreen
+import com.hearth.feature.auth.AuthScreen
 import com.hearth.feature.gallery.GalleryScreen
+import com.hearth.feature.invite.InviteScreen
 import com.hearth.feature.household.HouseholdScreen
 import com.hearth.feature.onboarding.OnboardingScreen
 
@@ -34,6 +38,7 @@ import com.hearth.feature.onboarding.OnboardingScreen
 fun HearthNavHost(
     onboardingCompleted: Boolean?,
     hasHousehold: Boolean?,
+    inviteCode: String? = null,
 ) {
     val navController = rememberNavController()
     val animationsEnabled = rememberAnimationsEnabled()
@@ -71,6 +76,7 @@ fun HearthNavHost(
                             popUpTo(OnboardingRoute) { inclusive = true }
                         }
                     },
+                    onOpenAuth = { navController.navigate(AuthRoute) },
                 )
             }
             composable<MainShellRoute> {
@@ -83,6 +89,30 @@ fun HearthNavHost(
                     } else {
                         null
                     },
+                    onOpenAuth = { navController.navigate(AuthRoute) },
+                    onOpenInvite = { householdId -> navController.navigate(InviteRoute(householdId = householdId)) },
+                    onOpenActivity = { householdId -> navController.navigate(ActivityRoute(householdId)) },
+                )
+            }
+            composable<AuthRoute> {
+                AuthScreen(
+                    onBack = { navController.popBackStack() },
+                    onSignedIn = { navController.popBackStack() },
+                )
+            }
+            composable<InviteRoute> { backStackEntry ->
+                val route = backStackEntry.toRoute<InviteRoute>()
+                InviteScreen(
+                    householdId = route.householdId,
+                    initialCode = route.code,
+                    onBack = { navController.popBackStack() },
+                    onOpenAuth = { navController.navigate(AuthRoute) },
+                )
+            }
+            composable<ActivityRoute> { backStackEntry ->
+                ActivityScreen(
+                    householdId = backStackEntry.toRoute<ActivityRoute>().householdId,
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable<HouseholdRoute>(
@@ -124,6 +154,9 @@ fun HearthNavHost(
                     )
                 }
             }
+        }
+        LaunchedEffect(inviteCode) {
+            if (inviteCode != null) navController.navigate(InviteRoute(code = inviteCode))
         }
     }
 }

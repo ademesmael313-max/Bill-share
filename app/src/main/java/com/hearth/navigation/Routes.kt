@@ -30,3 +30,15 @@ object GalleryRoute
 
 @Serializable
 data class HouseholdRoute(val householdId: String)
+
+@Serializable
+object AuthRoute
+
+@Serializable
+data class InviteRoute(
+    val householdId: String? = null,
+    val code: String? = null,
+)
+
+@Serializable
+data class ActivityRoute(val householdId: String)

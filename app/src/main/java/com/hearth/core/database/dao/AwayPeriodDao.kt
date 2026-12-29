@@ -17,6 +17,9 @@ interface AwayPeriodDao {
     @Query("SELECT * FROM away_periods WHERE householdId = :householdId AND deletedAt IS NULL")
     suspend fun getByHousehold(householdId: String): List<MemberAwayEntity>
 
+    @Query("SELECT * FROM away_periods WHERE householdId = :householdId")
+    suspend fun getAllByHousehold(householdId: String): List<MemberAwayEntity>
+
     @Query("SELECT * FROM away_periods WHERE id = :awayPeriodId")
     suspend fun getById(awayPeriodId: String): MemberAwayEntity?
 
@@ -28,4 +31,7 @@ interface AwayPeriodDao {
 
     @Query("UPDATE away_periods SET deletedAt = :deletedAt, updatedAt = :updatedAt WHERE id = :awayPeriodId")
     suspend fun softDelete(awayPeriodId: String, deletedAt: Long, updatedAt: Long)
+
+    @Query("DELETE FROM away_periods WHERE householdId = :householdId")
+    suspend fun deleteByHousehold(householdId: String)
 }

@@ -1,6 +1,9 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
 /** Supported recurrence schedules for a recurring bill. */
+@Serializable
 enum class RecurrenceFrequency {
     WEEKLY,
     MONTHLY,

@@ -17,6 +17,9 @@ interface RecurringBillDao {
     @Query("SELECT * FROM recurring_bills WHERE householdId = :householdId AND deletedAt IS NULL")
     suspend fun getActiveByHousehold(householdId: String): List<RecurringBillEntity>
 
+    @Query("SELECT * FROM recurring_bills WHERE householdId = :householdId")
+    suspend fun getAllByHousehold(householdId: String): List<RecurringBillEntity>
+
     @Query("SELECT * FROM recurring_bills WHERE id = :id")
     suspend fun getById(id: String): RecurringBillEntity?
 
@@ -25,4 +28,7 @@ interface RecurringBillDao {
 
     @Update
     suspend fun update(bill: RecurringBillEntity)
+
+    @Query("DELETE FROM recurring_bills WHERE householdId = :householdId")
+    suspend fun deleteByHousehold(householdId: String)
 }

@@ -1,11 +1,14 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * A member of a household.
  *
  * New members are placeholders until [accountId] is linked to a real account.
  * Archiving hides a member from active lists without erasing their history.
  */
+@Serializable
 data class Member(
     val id: String,
     val householdId: String,

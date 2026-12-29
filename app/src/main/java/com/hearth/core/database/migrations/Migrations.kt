@@ -121,3 +121,62 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         )
     }
 }
+
+/** Room v5 → v6: sync outbox, remote activity history, and account membership. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS sync_mutations (" +
+                "id TEXT NOT NULL, householdId TEXT NOT NULL, entityType TEXT NOT NULL DEFAULT 'HOUSEHOLD', " +
+                "entityId TEXT NOT NULL, operation TEXT NOT NULL DEFAULT 'SNAPSHOT', " +
+                "payloadJson TEXT NOT NULL DEFAULT '', localUpdatedAt INTEGER NOT NULL, " +
+                "status TEXT NOT NULL DEFAULT 'PENDING', attempts INTEGER NOT NULL DEFAULT 0, " +
+                "lastError TEXT, createdAt INTEGER NOT NULL, PRIMARY KEY(id))",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_sync_mutations_householdId ON sync_mutations (householdId)",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_sync_mutations_status ON sync_mutations (status)",
+        )
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS activity_events (" +
+                "id TEXT NOT NULL, householdId TEXT NOT NULL, actorUid TEXT NOT NULL, " +
+                "actorMemberId TEXT NOT NULL, action TEXT NOT NULL, entityType TEXT NOT NULL, " +
+                "entityId TEXT NOT NULL, summary TEXT NOT NULL, createdAt INTEGER NOT NULL, " +
+                "serverTimestamp INTEGER, PRIMARY KEY(id))",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_activity_events_householdId ON activity_events (householdId)",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_activity_events_actorUid ON activity_events (actorUid)",
+        )
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS household_memberships (" +
+                "id TEXT NOT NULL, householdId TEXT NOT NULL, uid TEXT NOT NULL, memberId TEXT NOT NULL, " +
+                "role TEXT NOT NULL DEFAULT 'MEMBER', active INTEGER NOT NULL DEFAULT 1, " +
+                "joinedAt INTEGER NOT NULL DEFAULT 0, leftAt INTEGER, serverUpdatedAt INTEGER, " +
+                "PRIMARY KEY(id))",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_household_memberships_householdId ON household_memberships (householdId)",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_household_memberships_uid ON household_memberships (uid)",
+        )
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS sync_metadata (" +
+                "entityKey TEXT NOT NULL, householdId TEXT NOT NULL, serverUpdatedAt INTEGER NOT NULL, " +
+                "PRIMARY KEY(entityKey))",
+        )
+        database.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_sync_metadata_householdId ON sync_metadata (householdId)",
+        )
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS sync_state (" +
+                "householdId TEXT NOT NULL, snapshotJson TEXT NOT NULL, " +
+                "serverUpdatedAt INTEGER, updatedAt INTEGER NOT NULL, PRIMARY KEY(householdId))",
+        )
+    }
+}

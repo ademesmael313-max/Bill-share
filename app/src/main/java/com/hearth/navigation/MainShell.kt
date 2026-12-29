@@ -69,6 +69,9 @@ private val Tabs = listOf(
 fun MainShell(
     onOpenHousehold: (String) -> Unit,
     onOpenGallery: (() -> Unit)? = null,
+    onOpenAuth: (() -> Unit)? = null,
+    onOpenInvite: ((String) -> Unit)? = null,
+    onOpenActivity: ((String) -> Unit)? = null,
 ) {
     val navController = rememberNavController()
     var openBillsEditor by rememberSaveable { mutableStateOf(false) }
@@ -194,6 +197,9 @@ fun MainShell(
                 SettingsScreen(
                     onBack = null,
                     onOpenGallery = onOpenGallery,
+                    onOpenAuth = onOpenAuth,
+                    onOpenInvite = onOpenInvite,
+                    onOpenActivity = onOpenActivity,
                 )
             }
         }

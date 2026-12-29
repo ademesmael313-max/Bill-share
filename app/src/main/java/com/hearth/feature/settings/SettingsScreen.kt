@@ -18,6 +18,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -25,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -52,6 +55,9 @@ import com.hearth.worker.ReminderWorker
 fun SettingsScreen(
     onBack: (() -> Unit)? = null,
     onOpenGallery: (() -> Unit)? = null,
+    onOpenAuth: (() -> Unit)? = null,
+    onOpenInvite: ((String) -> Unit)? = null,
+    onOpenActivity: ((String) -> Unit)? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -89,6 +95,13 @@ fun SettingsScreen(
         uiState = uiState,
         onBack = onBack,
         onOpenGallery = onOpenGallery,
+        onOpenAuth = onOpenAuth,
+        onOpenInvite = onOpenInvite,
+        onOpenActivity = onOpenActivity,
+        onLeaveHousehold = viewModel::leaveActiveHousehold,
+        onRequestDeleteAccount = viewModel::requestDeleteAccount,
+        onDeleteAccount = viewModel::confirmDeleteAccount,
+        onDismissDeleteConfirmation = viewModel::dismissDeleteConfirmation,
         onThemeModeSelected = viewModel::onThemeModeSelected,
         onDynamicColorChanged = viewModel::onDynamicColorChanged,
         onRemindersEnabledChanged = onRemindersEnabledChanged,
@@ -101,6 +114,13 @@ fun SettingsContent(
     uiState: SettingsUiState,
     onBack: (() -> Unit)?,
     onOpenGallery: (() -> Unit)?,
+    onOpenAuth: (() -> Unit)? = null,
+    onOpenInvite: ((String) -> Unit)? = null,
+    onOpenActivity: ((String) -> Unit)? = null,
+    onLeaveHousehold: () -> Unit = {},
+    onRequestDeleteAccount: () -> Unit = {},
+    onDeleteAccount: () -> Unit = {},
+    onDismissDeleteConfirmation: () -> Unit = {},
     onThemeModeSelected: (ThemeMode) -> Unit,
     onDynamicColorChanged: (Boolean) -> Unit,
     onRemindersEnabledChanged: (Boolean) -> Unit = {},
@@ -232,6 +252,54 @@ fun SettingsContent(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                 }
+                Column {
+                    Text(
+                        text = "Sync and account",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (uiState.authUser == null) "Sign in to sync across devices. Offline use remains available."
+                        else "Signed in as ${uiState.authUser.email ?: uiState.authUser.uid}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (onOpenAuth != null) {
+                        TextButton(onClick = onOpenAuth) {
+                            Text(if (uiState.authUser == null) "Sign in / create account" else "Account sign-in")
+                        }
+                    }
+                    uiState.activeHousehold?.let { household ->
+                        if (onOpenInvite != null) {
+                            TextButton(onClick = { onOpenInvite(household.id) }) { Text("Invite members") }
+                        }
+                        if (onOpenActivity != null) {
+                            TextButton(onClick = { onOpenActivity(household.id) }) { Text("View activity") }
+                        }
+                        TextButton(onClick = onLeaveHousehold, enabled = !uiState.isAccountActionInProgress) {
+                            Text("Leave household")
+                        }
+                    }
+                    Text(
+                        text = uiState.syncStatus.pendingCount.toString() + " change(s) waiting to sync",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    uiState.syncStatus.lastError?.let { error ->
+                        Text(error, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    uiState.actionMessage?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.primary)
+                    }
+                    uiState.actionError?.let { error ->
+                        Text(error, color = MaterialTheme.colorScheme.error)
+                    }
+                    Button(
+                        onClick = onRequestDeleteAccount,
+                        enabled = !uiState.isAccountActionInProgress,
+                    ) { Text("Delete account") }
+                }
                 if (onOpenGallery != null) {
                     Column(
                         modifier = Modifier.clickable(onClick = onOpenGallery),
@@ -268,6 +336,23 @@ fun SettingsContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            if (uiState.showDeleteConfirmation) {
+                AlertDialog(
+                    onDismissRequest = onDismissDeleteConfirmation,
+                    title = { Text("Delete your account?") },
+                    text = {
+                        Text(
+                            "This deletes your sign-in and personal data. Your member identity will be anonymized while shared household history is retained. The household itself will not be deleted.",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = onDeleteAccount) { Text("Delete my account") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = onDismissDeleteConfirmation) { Text("Cancel") }
+                    },
+                )
             }
         }
     }

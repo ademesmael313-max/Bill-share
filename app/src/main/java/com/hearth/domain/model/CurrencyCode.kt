@@ -1,11 +1,14 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * ISO 4217 currency supported by a household.
  *
  * One currency per household, chosen at creation. Money is always stored
  * as [Money.amountMinor] in minor units (cents, etc.).
  */
+@Serializable
 enum class CurrencyCode(
     val code: String,
     val symbol: String,

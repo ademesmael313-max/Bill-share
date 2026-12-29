@@ -37,4 +37,10 @@ interface MemberDao {
 
     @Update
     suspend fun update(member: MemberEntity)
+
+    @Query("DELETE FROM members WHERE householdId = :householdId")
+    suspend fun deleteByHousehold(householdId: String)
+
+    @Query("UPDATE members SET accountId = 'deleted-user', name = 'Former member', colorHex = NULL, archivedAt = COALESCE(archivedAt, updatedAt) WHERE accountId = :uid")
+    suspend fun anonymizeAccount(uid: String)
 }
