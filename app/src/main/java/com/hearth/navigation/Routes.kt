@@ -20,6 +20,9 @@ object BillsRoute
 object ChoresRoute
 
 @Serializable
+object BalancesRoute
+
+@Serializable
 object SettingsRoute
 
 @Serializable

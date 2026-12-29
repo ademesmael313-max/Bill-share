@@ -26,15 +26,19 @@ interface HouseholdRepository {
     /** Active and archived members, for management and historical balances. */
     fun observeAllMembers(householdId: String): Flow<List<Member>>
 
+    /** Includes soft-deleted members for financial history and zero-sum balances. */
+    fun observeFinancialMembers(householdId: String): Flow<List<Member>>
+
     fun observeExpenses(householdId: String): Flow<List<Expense>>
 
     fun observeRecurringBills(householdId: String): Flow<List<RecurringBill>>
 
+    /** Complete payment history, including reversed and legacy removed rows. */
     fun observeSettlements(householdId: String): Flow<List<Settlement>>
 
     fun observeChores(householdId: String): Flow<List<Chore>>
 
-    /** Balances include archived members so their financial history is not lost. */
+    /** Balances include archived and soft-deleted members so financial history is not lost. */
     fun observeBalances(householdId: String): Flow<List<Balance>>
 
     suspend fun createHousehold(
@@ -94,7 +98,14 @@ interface HouseholdRepository {
         nowEpochMillis: Long,
     ): Result<Unit>
 
+    /** Records a payment only; this API never initiates a money transfer. */
     suspend fun addSettlement(settlement: Settlement): Result<Settlement>
+
+    /** Marks a payment reversed while preserving its complete history row. */
+    suspend fun reverseSettlement(
+        settlementId: String,
+        reason: String? = null,
+    ): Result<Settlement>
 
     suspend fun addChore(chore: Chore): Result<Chore>
 }

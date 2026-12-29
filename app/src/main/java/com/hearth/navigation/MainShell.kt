@@ -6,10 +6,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.outlined.Settings
@@ -34,6 +36,7 @@ import androidx.navigation.compose.rememberNavController
 import com.hearth.R
 import com.hearth.core.design.HearthMotion
 import com.hearth.core.design.rememberAnimationsEnabled
+import com.hearth.feature.balances.BalancesScreen
 import com.hearth.feature.bills.BillsScreen
 import com.hearth.feature.chores.ChoresScreen
 import com.hearth.feature.home.HomeScreen
@@ -49,12 +52,13 @@ private data class Tab(
 private val Tabs = listOf(
     Tab(HomeRoute, R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
     Tab(BillsRoute, R.string.nav_bills, Icons.Filled.ReceiptLong, Icons.Outlined.ReceiptLong),
+    Tab(BalancesRoute, R.string.nav_balances, Icons.Filled.AccountBalanceWallet, Icons.Outlined.AccountBalanceWallet),
     Tab(ChoresRoute, R.string.nav_chores, Icons.Filled.TaskAlt, Icons.Outlined.TaskAlt),
     Tab(SettingsRoute, R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings),
 )
 
 /**
- * Main shell: bottom navigation (Home, Bills, Chores, Settings) with
+ * Main shell: bottom navigation (Home, Bills, Balances, Chores, Settings) with
  * animated selected icons and smooth fade transitions between tabs.
  * Edge-to-edge: the Scaffold handles system-bar insets.
  */
@@ -70,8 +74,9 @@ fun MainShell(
     val currentTabIndex = when {
         destination?.hasRoute<HomeRoute>() == true -> 0
         destination?.hasRoute<BillsRoute>() == true -> 1
-        destination?.hasRoute<ChoresRoute>() == true -> 2
-        destination?.hasRoute<SettingsRoute>() == true -> 3
+        destination?.hasRoute<BalancesRoute>() == true -> 2
+        destination?.hasRoute<ChoresRoute>() == true -> 3
+        destination?.hasRoute<SettingsRoute>() == true -> 4
         else -> 0
     }
 
@@ -143,6 +148,17 @@ fun MainShell(
             }
             composable<BillsRoute> {
                 BillsScreen()
+            }
+            composable<BalancesRoute> {
+                BalancesScreen(
+                    onOpenBills = {
+                        navController.navigate(BillsRoute) {
+                            popUpTo(HomeRoute) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
             }
             composable<ChoresRoute> {
                 ChoresScreen()

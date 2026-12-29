@@ -25,6 +25,13 @@ interface MemberDao {
     @Query("SELECT * FROM members WHERE householdId = :householdId AND deletedAt IS NULL")
     suspend fun getAllByHousehold(householdId: String): List<MemberEntity>
 
+    /** Includes soft-deleted members so historical expenses and payments remain calculable. */
+    @Query("SELECT * FROM members WHERE householdId = :householdId ORDER BY createdAt ASC")
+    fun observeFinancialByHousehold(householdId: String): Flow<List<MemberEntity>>
+
+    @Query("SELECT * FROM members WHERE householdId = :householdId")
+    suspend fun getFinancialByHousehold(householdId: String): List<MemberEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(member: MemberEntity)
 

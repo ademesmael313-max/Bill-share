@@ -60,6 +60,11 @@ class HouseholdRepositoryImpl @Inject constructor(
             .map { entities -> entities.map { it.toDomain() } }
             .flowOn(ioDispatcher)
 
+    override fun observeFinancialMembers(householdId: String): Flow<List<Member>> =
+        database.memberDao().observeFinancialByHousehold(householdId)
+            .map { entities -> entities.map { it.toDomain() } }
+            .flowOn(ioDispatcher)
+
     override fun observeExpenses(householdId: String): Flow<List<Expense>> =
         database.expenseDao().observeByHousehold(householdId)
             .map { entities -> entities.map { it.toDomain() } }
@@ -81,7 +86,7 @@ class HouseholdRepositoryImpl @Inject constructor(
             .flowOn(ioDispatcher)
 
     override fun observeBalances(householdId: String): Flow<List<Balance>> {
-        val members = observeAllMembers(householdId)
+        val members = observeFinancialMembers(householdId)
         val expenses = observeExpenses(householdId)
         val settlements = observeSettlements(householdId)
         val households = observeHouseholds()
@@ -299,9 +304,40 @@ class HouseholdRepositoryImpl @Inject constructor(
 
     override suspend fun addSettlement(settlement: Settlement): Result<Settlement> =
         runCatchingResult {
-            database.settlementDao().insert(settlement.toEntity())
-            settlement
+            val normalized = settlement.normalizedForStorage()
+            database.withTransaction {
+                val household = database.householdDao().getById(normalized.householdId)
+                    ?: error("Household not found: ${normalized.householdId}")
+                require(household.currencyCode.equals(normalized.currencyCode.code, ignoreCase = true)) {
+                    "Settlement currency must match the household currency"
+                }
+                val memberIds = database.memberDao().getFinancialByHousehold(normalized.householdId)
+                    .map { it.id }
+                require(normalized.fromMemberId in memberIds) { "Payment sender is not in this household" }
+                require(normalized.toMemberId in memberIds) { "Payment recipient is not in this household" }
+                database.settlementDao().insert(normalized.toEntity())
+            }
+            normalized
         }
+
+    override suspend fun reverseSettlement(
+        settlementId: String,
+        reason: String?,
+    ): Result<Settlement> = runCatchingResult {
+        val entity = database.settlementDao().getById(settlementId)
+            ?: error("Settlement not found: $settlementId")
+        require(entity.deletedAt == null && entity.reversedAt == null) {
+            "Settlement has already been reversed or removed"
+        }
+        val now = nowMillis()
+        val updated = entity.copy(
+            reversedAt = now,
+            reversalReason = reason?.trim()?.ifEmpty { null },
+            updatedAt = now,
+        )
+        database.settlementDao().update(updated)
+        updated.toDomain()
+    }
 
     override suspend fun addChore(chore: Chore): Result<Chore> =
         runCatchingResult {
@@ -344,7 +380,7 @@ class HouseholdRepositoryImpl @Inject constructor(
     }
 
     /**
-     * Calculates a member's current balance from all non-deleted household records.
+     * Calculates a member's current balance from all active household records.
      * The check and subsequent update run in one Room transaction.
      */
     private suspend fun requireSettled(member: MemberEntity) {
@@ -354,7 +390,7 @@ class HouseholdRepositoryImpl @Inject constructor(
             .map { it.toDomain() }
         val settlements = database.settlementDao().getByHousehold(member.householdId)
             .map { it.toDomain() }
-        val members = database.memberDao().getAllByHousehold(member.householdId)
+        val members = database.memberDao().getFinancialByHousehold(member.householdId)
         val balance = BalanceCalculator.computeBalances(
             expenses = expenses,
             settlements = settlements,
@@ -364,6 +400,25 @@ class HouseholdRepositoryImpl @Inject constructor(
         if (balance != 0L) {
             throw MemberBalanceNotZeroException(member.id, balance)
         }
+    }
+
+    private fun Settlement.normalizedForStorage(): Settlement {
+        require(householdId.isNotBlank()) { "Household id cannot be blank" }
+        require(amountMinor > 0L) { "Payment amount must be greater than zero" }
+        require(fromMemberId.isNotBlank() && toMemberId.isNotBlank()) {
+            "Select both payment members"
+        }
+        require(fromMemberId != toMemberId) { "Payment sender and recipient must differ" }
+        require(deletedAt == null && reversedAt == null) { "A new payment must be active" }
+        val now = nowMillis()
+        val created = if (createdAt > 0L) createdAt else now
+        return copy(
+            createdAt = created,
+            updatedAt = if (updatedAt > 0L) updatedAt else created,
+            dateEpochMillis = if (dateEpochMillis > 0L) dateEpochMillis else created,
+            note = note?.trim()?.ifEmpty { null },
+            reversalReason = reversalReason?.trim()?.ifEmpty { null },
+        )
     }
 
     private fun Expense.normalizedForStorage(): Expense {
@@ -552,6 +607,11 @@ class HouseholdRepositoryImpl @Inject constructor(
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        method = com.hearth.domain.model.SettlementMethod.fromCode(method),
+        dateEpochMillis = dateEpochMillis,
+        note = note,
+        reversedAt = reversedAt,
+        reversalReason = reversalReason,
     )
 
     private fun Settlement.toEntity() = SettlementEntity(
@@ -564,6 +624,11 @@ class HouseholdRepositoryImpl @Inject constructor(
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        method = method.code,
+        dateEpochMillis = dateEpochMillis,
+        note = note,
+        reversedAt = reversedAt,
+        reversalReason = reversalReason,
     )
 
     private fun ChoreEntity.toDomain() = Chore(

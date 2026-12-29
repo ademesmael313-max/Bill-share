@@ -1,5 +1,6 @@
 package com.hearth.core.database.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -23,7 +24,9 @@ data class ExpenseEntity(
     /** Comma-separated member ids (see Converters). */
     val splitMemberIdsCsv: String,
     /** Parallel to splitMemberIdsCsv; empty for legacy equal-split rows. */
+    @ColumnInfo(defaultValue = "''")
     val splitAmountsMinorCsv: String = "",
+    @ColumnInfo(defaultValue = "'EQUAL'")
     val splitMode: String = "EQUAL",
     val category: String? = null,
     val note: String? = null,

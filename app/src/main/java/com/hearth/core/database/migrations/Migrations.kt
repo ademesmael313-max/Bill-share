@@ -52,3 +52,18 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         )
     }
 }
+
+/** Room v3 → v4: settle-up payment metadata and explicit reversal history. */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL(
+            "ALTER TABLE settlements ADD COLUMN method TEXT NOT NULL DEFAULT 'OTHER'",
+        )
+        database.execSQL(
+            "ALTER TABLE settlements ADD COLUMN dateEpochMillis INTEGER NOT NULL DEFAULT 0",
+        )
+        database.execSQL("ALTER TABLE settlements ADD COLUMN note TEXT")
+        database.execSQL("ALTER TABLE settlements ADD COLUMN reversedAt INTEGER")
+        database.execSQL("ALTER TABLE settlements ADD COLUMN reversalReason TEXT")
+    }
+}

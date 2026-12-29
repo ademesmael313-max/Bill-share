@@ -11,13 +11,18 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface SettlementDao {
 
-    @Query("SELECT * FROM settlements WHERE householdId = :householdId AND deletedAt IS NULL ORDER BY createdAt DESC")
+    /** Complete audit history, including explicitly reversed and legacy rows. */
+    @Query("SELECT * FROM settlements WHERE householdId = :householdId ORDER BY createdAt DESC, id ASC")
     fun observeByHousehold(householdId: String): Flow<List<SettlementEntity>>
 
-    @Query("SELECT * FROM settlements WHERE householdId = :householdId AND deletedAt IS NULL")
+    @Query("SELECT * FROM settlements WHERE householdId = :householdId")
     suspend fun getByHousehold(householdId: String): List<SettlementEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("SELECT * FROM settlements WHERE id = :settlementId")
+    suspend fun getById(settlementId: String): SettlementEntity?
+
+    /** Never replace an existing audit row with the same id. */
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(settlement: SettlementEntity)
 
     @Update
