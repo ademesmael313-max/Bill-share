@@ -16,6 +16,9 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Hearth">
 
+        <!-- Allows Macrobenchmark to inspect the non-debuggable profile build. -->
+        <profileable android:shell="true" />
+
         <activity
             android:name="com.hearth.MainActivity"
             android:exported="true"

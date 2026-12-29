@@ -5,6 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    id("androidx.baselineprofile")
 }
 
 // Offline development remains buildable without a Firebase project. Adding the
@@ -77,7 +78,14 @@ android {
     }
 }
 
+baselineProfile {
+    saveInSrc = true
+}
+
 dependencies {
+    implementation("androidx.profileinstaller:profileinstaller:1.3.0")
+    baselineProfile(project(":baselineprofile"))
+
     // AndroidX core
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

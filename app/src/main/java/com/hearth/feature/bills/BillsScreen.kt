@@ -8,6 +8,9 @@ package com.hearth.feature.bills
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,8 +71,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hearth.R
+import com.hearth.core.design.HearthMotion
 import com.hearth.core.design.component.AnimatedMoneyText
 import com.hearth.core.design.component.EmptyState
+import com.hearth.core.design.rememberAnimationsEnabled
 import com.hearth.core.design.theme.HearthTheme
 import com.hearth.domain.logic.RecurrenceCalculator
 import com.hearth.domain.model.CurrencyCode
@@ -92,6 +97,7 @@ fun BillsScreen(
     viewModel: BillsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val animationsEnabled = rememberAnimationsEnabled()
 
     LaunchedEffect(initialEditorOpen, uiState.isLoading, uiState.household?.id) {
         if (initialEditorOpen && !uiState.isLoading && uiState.household != null) {
@@ -195,6 +201,10 @@ fun BillsScreen(
                         targetState = destination,
                         modifier = Modifier.fillMaxSize(),
                         label = "billsDestination",
+                        transitionSpec = {
+                            fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled)) togetherWith
+                                fadeOut(animationSpec = HearthMotion.standardTween(animationsEnabled))
+                        },
                     ) { target ->
                         val animationScope = this
                         when (target) {
@@ -305,7 +315,7 @@ private fun BillsListContent(
                         label = { Text(stringResource(R.string.bills_all_categories)) },
                     )
                 }
-                items(ExpenseCategory.entries) { category ->
+                items(ExpenseCategory.entries, key = { it.name }) { category ->
                     FilterChip(
                         selected = uiState.selectedCategory == category,
                         onClick = { onCategorySelected(category) },
@@ -543,7 +553,7 @@ private fun TextButtonBack(onBack: () -> Unit) {
 }
 
 @Composable
-private fun ExpenseEditorContent(
+fun ExpenseEditorContent(
     uiState: BillsUiState,
     onAmountDigit: (String) -> Unit,
     onAmountBackspace: () -> Unit,
@@ -601,7 +611,7 @@ private fun ExpenseEditorContent(
         )
         Text(stringResource(R.string.bills_category_label), style = MaterialTheme.typography.titleSmall)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(ExpenseCategory.entries) { category ->
+            items(ExpenseCategory.entries, key = { it.name }) { category ->
                 FilterChip(
                     selected = draft.category == category,
                     onClick = { onCategoryChange(category) },
@@ -646,7 +656,7 @@ private fun ExpenseEditorContent(
         }
         Text(stringResource(R.string.bills_split_mode_label), style = MaterialTheme.typography.titleSmall)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(SplitMode.entries) { mode ->
+            items(SplitMode.entries, key = { it.name }) { mode ->
                 FilterChip(
                     selected = draft.splitMode == mode,
                     onClick = { onSplitModeChange(mode) },
@@ -718,7 +728,7 @@ private fun ExpenseEditorContent(
             }
             if (draft.recurrenceEnabled) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(RecurrenceFrequency.entries) { frequency ->
+                    items(RecurrenceFrequency.entries, key = { it.name }) { frequency ->
                         FilterChip(
                             selected = draft.recurrenceFrequency == frequency,
                             onClick = { onRecurrenceFrequencyChange(frequency) },

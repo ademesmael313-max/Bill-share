@@ -11,6 +11,7 @@ import com.hearth.domain.logic.ExpenseInput
 import com.hearth.domain.logic.RecurrenceCalculator
 import com.hearth.domain.model.Balance
 import com.hearth.domain.model.DebtPayment
+import com.hearth.domain.model.MoneyMath
 import com.hearth.domain.model.Settlement
 import com.hearth.domain.model.SettlementMethod
 import com.hearth.domain.repository.HouseholdRepository
@@ -357,10 +358,6 @@ class BalancesViewModel @Inject constructor(
     ): Long {
         val from = state.balances.firstOrNull { it.memberId == fromMemberId }?.balanceMinor ?: return 0L
         val to = state.balances.firstOrNull { it.memberId == toMemberId }?.balanceMinor ?: return 0L
-        return when {
-            from < 0L && to > 0L -> minOf(-from, to)
-            from > 0L && to < 0L -> minOf(from, -to)
-            else -> minOf(kotlin.math.abs(from), kotlin.math.abs(to))
-        }
+        return MoneyMath.minAbsoluteOrNull(from, to) ?: 0L
     }
 }

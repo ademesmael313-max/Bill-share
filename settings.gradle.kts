@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "Hearth"
 include(":app")
+include(":baselineprofile")

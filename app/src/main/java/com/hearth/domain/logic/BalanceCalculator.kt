@@ -4,6 +4,7 @@ import com.hearth.domain.model.Balance
 import com.hearth.domain.model.BalanceBreakdown
 import com.hearth.domain.model.CurrencyCode
 import com.hearth.domain.model.Expense
+import com.hearth.domain.model.MoneyMath
 import com.hearth.domain.model.Settlement
 import java.math.BigInteger
 
@@ -47,20 +48,23 @@ object BalanceCalculator {
             "Member ids must be unique"
         }
         val knownMembers = memberIds.toSet()
-        val paid = mutableMapOf<String, Long>()
-        val owedShares = mutableMapOf<String, Long>()
-        val paymentsMade = mutableMapOf<String, Long>()
-        val paymentsReceived = mutableMapOf<String, Long>()
+        val paid = mutableMapOf<String, BigInteger>()
+        val owedShares = mutableMapOf<String, BigInteger>()
+        val paymentsMade = mutableMapOf<String, BigInteger>()
+        val paymentsReceived = mutableMapOf<String, BigInteger>()
         memberIds.forEach { id ->
-            paid[id] = 0L
-            owedShares[id] = 0L
-            paymentsMade[id] = 0L
-            paymentsReceived[id] = 0L
+            paid[id] = BigInteger.ZERO
+            owedShares[id] = BigInteger.ZERO
+            paymentsMade[id] = BigInteger.ZERO
+            paymentsReceived[id] = BigInteger.ZERO
         }
 
         expenses.forEach { expense ->
             if (expense.isDeleted) return@forEach
             require(expense.amountMinor >= 0L) { "Expense amount cannot be negative" }
+            require(expense.currencyCode == currencyCode) {
+                "Expense currency must match the household currency"
+            }
             requireKnownMember(expense.paidByMemberId, knownMembers, "Expense payer")
             paid.add(expense.paidByMemberId, expense.amountMinor)
             expense.exactShares().forEach { share ->
@@ -72,19 +76,33 @@ object BalanceCalculator {
         settlements.forEach { settlement ->
             if (settlement.isDeleted) return@forEach
             require(settlement.amountMinor >= 0L) { "Settlement amount cannot be negative" }
+            require(settlement.currencyCode == currencyCode) {
+                "Settlement currency must match the household currency"
+            }
             requireKnownMember(settlement.fromMemberId, knownMembers, "Payment sender")
             requireKnownMember(settlement.toMemberId, knownMembers, "Payment recipient")
+            require(settlement.fromMemberId != settlement.toMemberId) {
+                "Payment sender and recipient must differ"
+            }
             paymentsMade.add(settlement.fromMemberId, settlement.amountMinor)
             paymentsReceived.add(settlement.toMemberId, settlement.amountMinor)
         }
 
         val breakdowns = memberIds.map { id ->
+            val paidValue = paid[id] ?: BigInteger.ZERO
+            val owedValue = owedShares[id] ?: BigInteger.ZERO
+            val madeValue = paymentsMade[id] ?: BigInteger.ZERO
+            val receivedValue = paymentsReceived[id] ?: BigInteger.ZERO
+            // Check the intermediate result before exposing a Long balance.
+            MoneyMath.exact(
+                paidValue.subtract(owedValue).add(madeValue).subtract(receivedValue),
+            )
             BalanceBreakdown(
                 memberId = id,
-                paidMinor = paid[id] ?: 0L,
-                owedShareMinor = owedShares[id] ?: 0L,
-                paymentsMadeMinor = paymentsMade[id] ?: 0L,
-                paymentsReceivedMinor = paymentsReceived[id] ?: 0L,
+                paidMinor = MoneyMath.exact(paidValue),
+                owedShareMinor = MoneyMath.exact(owedValue),
+                paymentsMadeMinor = MoneyMath.exact(madeValue),
+                paymentsReceivedMinor = MoneyMath.exact(receivedValue),
                 currencyCode = currencyCode,
             )
         }
@@ -93,11 +111,13 @@ object BalanceCalculator {
     }
 
     /** Total spent across all non-deleted expenses, in minor units. */
-    fun totalSpentMinor(expenses: List<Expense>): Long =
-        expenses.filter { !it.isDeleted }.sumOf { it.amountMinor }
+    fun totalSpentMinor(expenses: List<Expense>): Long = MoneyMath.sum(
+        expenses.filter { !it.isDeleted }.map { it.amountMinor },
+    )
 
-    private fun MutableMap<String, Long>.add(memberId: String, amountMinor: Long) {
-        this[memberId] = (this[memberId] ?: 0L) + amountMinor
+    private fun MutableMap<String, BigInteger>.add(memberId: String, amountMinor: Long) {
+        val current = this[memberId] ?: BigInteger.ZERO
+        this[memberId] = current.add(BigInteger.valueOf(amountMinor))
     }
 
     private fun requireKnownMember(memberId: String, knownMembers: Set<String>, label: String) {

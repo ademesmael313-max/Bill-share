@@ -55,6 +55,7 @@ import com.hearth.core.design.component.HearthEmptyState
 import com.hearth.core.design.component.HearthErrorState
 import com.hearth.core.design.component.HearthLoadingState
 import com.hearth.core.design.component.MemberAvatar
+import com.hearth.core.design.HearthMotion
 import com.hearth.core.design.rememberAnimationsEnabled
 import com.hearth.core.design.theme.HearthTheme
 import com.hearth.domain.logic.ChoreCalendar
@@ -105,6 +106,7 @@ fun HomeContent(
     onAddChore: () -> Unit = {},
 ) {
     var quickAddOpen by remember { mutableStateOf(false) }
+    val animationsEnabled = rememberAnimationsEnabled()
     val now = remember { System.currentTimeMillis() }
     val today = remember(now) { ChoreCalendar.startOfDay(now) }
     val currentMember = uiState.currentMember
@@ -159,7 +161,9 @@ fun HomeContent(
             Column(horizontalAlignment = Alignment.End) {
                 AnimatedVisibility(
                     visible = quickAddOpen,
-                    enter = expandVertically() + fadeIn(),
+                    enter = expandVertically(
+                        animationSpec = HearthMotion.standardTween(animationsEnabled),
+                    ) + fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled)),
                 ) {
                     Column(
                         modifier = Modifier.padding(bottom = 8.dp),
@@ -296,7 +300,7 @@ fun HomeContent(
                     if (activities.isEmpty()) {
                         item { Text("Your shared activity will appear here.", color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     } else {
-                        items(activities) { activity ->
+                        items(activities, key = { it.id }) { activity ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -389,8 +393,10 @@ private fun YourBalanceCard(balance: Balance?) {
                 Text(
                     text = when {
                         balance.isSettled -> "Settled up"
-                        balance.isOwed -> "You are owed ${balance.money.abs().format()}"
-                        else -> "You owe ${balance.money.abs().format()}"
+                        balance.isOwed -> "You are owed ${balance.money.absoluteOrNull()?.format()
+                            ?: "Amount out of range"}"
+                        else -> "You owe ${balance.money.absoluteOrNull()?.format()
+                            ?: "Amount out of range"}"
                     },
                     style = MaterialTheme.typography.headlineSmall,
                     color = when {
@@ -455,7 +461,10 @@ private fun HomeEntrance(
     }
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + slideInVertically { it / 4 },
+        enter = fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled)) +
+            slideInVertically(
+                animationSpec = HearthMotion.standardTween(animationsEnabled),
+            ) { it / 4 },
     ) {
         content()
     }

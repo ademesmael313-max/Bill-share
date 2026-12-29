@@ -8,6 +8,7 @@ import com.hearth.core.database.HearthDatabase
 import com.hearth.core.database.entity.ActivityEventEntity
 import com.hearth.core.database.entity.SyncMutationEntity
 import com.hearth.core.database.entity.SyncStateEntity
+import com.hearth.domain.logic.SyncMerger
 import com.hearth.domain.logic.SyncPayloadCodec
 import com.hearth.domain.model.ActivityEvent
 import com.hearth.domain.model.HouseholdSnapshot
@@ -29,16 +30,18 @@ class SyncOutbox @Inject constructor(
     /** Establishes a diff baseline for pre-sync data without creating activity. */
     suspend fun initialize() {
         database.householdDao().getAll().forEach { household ->
-            val pending = database.syncMutationDao().getById(household.id)
-            if (database.syncStateDao().getByHousehold(household.id) == null && pending?.status != "PENDING") {
-                val snapshot = mapper.capture(household.id) ?: return@forEach
-                database.syncStateDao().insert(
-                    SyncStateEntity(
-                        householdId = household.id,
-                        snapshotJson = codec.encodeSnapshot(snapshot),
-                        updatedAt = nowMillis(),
-                    ),
-                )
+            database.withTransaction {
+                val pending = database.syncMutationDao().getById(household.id)
+                if (database.syncStateDao().getByHousehold(household.id) == null && pending?.status != "PENDING") {
+                    val snapshot = mapper.capture(household.id) ?: return@withTransaction
+                    database.syncStateDao().insert(
+                        SyncStateEntity(
+                            householdId = household.id,
+                            snapshotJson = codec.encodeSnapshot(snapshot),
+                            updatedAt = nowMillis(),
+                        ),
+                    )
+                }
             }
         }
     }
@@ -50,36 +53,39 @@ class SyncOutbox @Inject constructor(
             listOfNotNull(database.householdDao().getByIdIncludingDeleted(householdId))
         }
         households.forEach { household ->
-            val snapshot = mapper.capture(household.id) ?: return@forEach
-            val previousState = database.syncStateDao().getByHousehold(household.id)
-            val existing = database.syncMutationDao().getById(household.id)
-            val previous = if (existing?.status == "PENDING") {
-                runCatching { codec.decodeSnapshot(existing.payloadJson) }.getOrNull()
-            } else {
-                previousState?.snapshotJson?.let {
-                    runCatching { codec.decodeSnapshot(it) }.getOrNull()
+            database.withTransaction {
+                val snapshot = mapper.capture(household.id) ?: return@withTransaction
+                val previousState = database.syncStateDao().getByHousehold(household.id)
+                val existing = database.syncMutationDao().getById(household.id)
+                if (database.syncMutationDao().purgedCount(household.id) > 0) return@withTransaction
+                val previous = if (existing?.status == "PENDING") {
+                    runCatching { codec.decodeSnapshot(existing.payloadJson) }.getOrNull()
+                } else {
+                    previousState?.snapshotJson?.let {
+                        runCatching { codec.decodeSnapshot(it) }.getOrNull()
+                    }
                 }
+                val actor = actorFor(snapshot)
+                val events = activityDelta(previous, snapshot, actor)
+                events.forEach { database.activityEventDao().insert(it.toEntity()) }
+                val pendingSnapshot = snapshot.copy(activityEvents = snapshot.activityEvents + events)
+                val now = nowMillis()
+                database.syncMutationDao().insert(
+                    SyncMutationEntity(
+                        id = household.id,
+                        householdId = household.id,
+                        entityType = "HOUSEHOLD",
+                        entityId = household.id,
+                        operation = "SNAPSHOT",
+                        payloadJson = codec.encodeSnapshot(pendingSnapshot),
+                        localUpdatedAt = now,
+                        status = "PENDING",
+                        attempts = existing?.attempts ?: 0,
+                        lastError = null,
+                        createdAt = existing?.createdAt ?: now,
+                    ),
+                )
             }
-            val actor = actorFor(snapshot)
-            val events = activityDelta(previous, snapshot, actor)
-            events.forEach { database.activityEventDao().insert(it.toEntity()) }
-            val pendingSnapshot = snapshot.copy(activityEvents = snapshot.activityEvents + events)
-            val now = nowMillis()
-            database.syncMutationDao().insert(
-                SyncMutationEntity(
-                    id = household.id,
-                    householdId = household.id,
-                    entityType = "HOUSEHOLD",
-                    entityId = household.id,
-                    operation = "SNAPSHOT",
-                    payloadJson = codec.encodeSnapshot(pendingSnapshot),
-                    localUpdatedAt = now,
-                    status = "PENDING",
-                    attempts = existing?.attempts ?: 0,
-                    lastError = null,
-                    createdAt = existing?.createdAt ?: now,
-                ),
-            )
         }
     }
 
@@ -95,10 +101,17 @@ class SyncOutbox @Inject constructor(
     suspend fun markUploaded(
         mutation: SyncMutationEntity,
         acknowledgedSnapshot: HouseholdSnapshot = codec.decodeSnapshot(mutation.payloadJson),
+        expectedAccountUid: String? = null,
     ): Boolean {
+        if (expectedAccountUid != null && currentAccountUid() != expectedAccountUid) return false
         val snapshot = codec.decodeSnapshot(mutation.payloadJson)
         check(snapshot.household.id == mutation.householdId)
+        SyncMerger.validateSnapshot(snapshot, mutation.householdId)
+        SyncMerger.validateSnapshot(acknowledgedSnapshot, mutation.householdId)
         return database.withTransaction {
+            if (expectedAccountUid != null && currentAccountUid() != expectedAccountUid) {
+                return@withTransaction false
+            }
             val updated = database.syncMutationDao().markUploaded(mutation.id, mutation.payloadJson)
             if (updated > 0) {
                 val previousServerTimestamp = database.syncStateDao()
@@ -118,7 +131,12 @@ class SyncOutbox @Inject constructor(
         }
     }
 
-    suspend fun markFailed(mutation: SyncMutationEntity, error: String) {
+    suspend fun markFailed(
+        mutation: SyncMutationEntity,
+        error: String,
+        expectedAccountUid: String? = null,
+    ) {
+        if (expectedAccountUid != null && currentAccountUid() != expectedAccountUid) return
         database.syncMutationDao().markFailed(
             id = mutation.id,
             attempts = mutation.attempts + 1,
@@ -126,35 +144,102 @@ class SyncOutbox @Inject constructor(
         )
     }
 
-    suspend fun applyRemote(snapshot: HouseholdSnapshot, serverUpdatedAt: Long?) {
-        mapper.apply(snapshot)
-        database.syncStateDao().insert(
-            SyncStateEntity(
-                householdId = snapshot.household.id,
-                snapshotJson = codec.encodeSnapshot(snapshot),
-                serverUpdatedAt = serverUpdatedAt,
-                updatedAt = nowMillis(),
-            ),
-        )
+    suspend fun applyRemote(
+        snapshot: HouseholdSnapshot,
+        serverUpdatedAt: Long?,
+        expectedAccountUid: String? = null,
+    ): Boolean {
+        SyncMerger.validateSnapshot(snapshot, snapshot.household.id)
+        return database.withTransaction {
+            if (expectedAccountUid != null && currentAccountUid() != expectedAccountUid) {
+                return@withTransaction false
+            }
+            if (database.syncMutationDao().purgedCount(snapshot.household.id) > 0) {
+                return@withTransaction false
+            }
+            // Re-check inside the Room transaction: a local edit may have been
+            // enqueued after the transport's earlier pending check.
+            if (database.syncMutationDao()
+                    .getPendingByHousehold(snapshot.household.id).isNotEmpty()
+            ) {
+                return@withTransaction false
+            }
+            mapper.applyWithinTransaction(snapshot)
+            database.syncStateDao().insert(
+                SyncStateEntity(
+                    householdId = snapshot.household.id,
+                    snapshotJson = codec.encodeSnapshot(snapshot),
+                    serverUpdatedAt = serverUpdatedAt,
+                    updatedAt = nowMillis(),
+                ),
+            )
+            true
+        }
     }
 
     suspend fun pendingFor(householdId: String): List<SyncMutationEntity> =
         database.syncMutationDao().getPendingByHousehold(householdId)
+
+    suspend fun isPurged(householdId: String): Boolean =
+        database.syncMutationDao().purgedCount(householdId) > 0
+
+    /** Allows an explicit invite redemption to rejoin after a local purge. */
+    suspend fun clearPurged(householdId: String) {
+        database.syncMutationDao().clearPurged(householdId)
+    }
+
+    /** Resolve every local household that can contain this account's identity. */
+    private suspend fun householdIdsForAccount(uid: String): Set<String> {
+        // Include legacy rows that have no membership document during account
+        // deletion. Decode queued envelopes as well as indexed entity fields
+        // because older records may carry identity only in JSON. This cleanup
+        // does not provide a persistent owner boundary for ordinary sign-out.
+        val pendingHouseholdIds = database.syncMutationDao().getAllPending().mapNotNull { mutation ->
+            val snapshot = runCatching { codec.decodeSnapshot(mutation.payloadJson) }.getOrNull()
+            if (snapshot == null) {
+                // An undecodable row cannot be proven to belong to another
+                // account, so discard it instead of risking a cross-account upload.
+                mutation.householdId
+            } else if (snapshot.members.any { it.accountId == uid } ||
+                snapshot.activityEvents.any { it.actorUid == uid }
+            ) {
+                snapshot.household.id
+            } else {
+                null
+            }
+        }
+        return (
+            database.householdMembershipDao().getByUid(uid).map { it.householdId } +
+                database.memberDao().getHouseholdIdsByAccount(uid) +
+                database.activityEventDao().getHouseholdIdsByActor(uid) +
+                pendingHouseholdIds
+            ).toSet()
+    }
+
+    /** Discard queued writes after remote account deletion is confirmed. */
+    suspend fun discardAccountPending(uid: String) {
+        database.withTransaction {
+            householdIdsForAccount(uid).forEach { householdId ->
+                database.syncMutationDao().discardPendingForHousehold(householdId)
+            }
+        }
+    }
 
     /**
      * Removes account-scoped local identity data without deleting shared
      * household records. Pending writes must not be uploaded by a deleted user.
      */
     suspend fun deleteAccountLocalData(uid: String) {
-        val memberships = database.householdMembershipDao().getByUid(uid)
-        val householdIds = memberships.map { it.householdId }.toSet()
         database.withTransaction {
+            val householdIds = householdIdsForAccount(uid)
             householdIds.forEach { householdId ->
                 database.syncMutationDao().discardPendingForHousehold(householdId)
             }
-            database.householdMembershipDao().deleteByUid(uid)
+            // Resolve membership-linked placeholders before removing the
+            // membership rows; accountId alone is not sufficient for creators.
             database.memberDao().anonymizeAccount(uid)
             database.activityEventDao().anonymizeActor(uid)
+            database.householdMembershipDao().deleteByUid(uid)
             householdIds.forEach { householdId ->
                 val snapshot = mapper.capture(householdId) ?: return@forEach
                 val previous = database.syncStateDao().getByHousehold(householdId)
@@ -185,14 +270,35 @@ class SyncOutbox @Inject constructor(
             database.householdMembershipDao().deleteByHousehold(householdId)
             database.syncMetadataDao().deleteByHousehold(householdId)
             database.syncStateDao().deleteByHousehold(householdId)
-            database.syncMutationDao().getByHousehold(householdId).forEach {
-                database.syncMutationDao().update(it.copy(status = "DISCARDED"))
+            val mutations = database.syncMutationDao().getByHousehold(householdId)
+            if (mutations.isEmpty()) {
+                val now = nowMillis()
+                database.syncMutationDao().insert(
+                    SyncMutationEntity(
+                        id = householdId,
+                        householdId = householdId,
+                        entityId = householdId,
+                        payloadJson = "",
+                        localUpdatedAt = now,
+                        status = "PURGED",
+                        createdAt = now,
+                    ),
+                )
+            } else {
+                mutations.forEach {
+                    database.syncMutationDao().update(
+                        it.copy(status = "PURGED", payloadJson = "", lastError = null),
+                    )
+                }
             }
         }
     }
 
+    private fun currentAccountUid(): String? =
+        runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+
     private suspend fun actorFor(snapshot: HouseholdSnapshot): Pair<String, String> {
-        val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+        val uid = currentAccountUid()
             ?: return "" to ""
         val membership = database.householdMembershipDao()
             .getByHouseholdAndUid(snapshot.household.id, uid)

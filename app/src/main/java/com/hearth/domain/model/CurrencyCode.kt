@@ -28,7 +28,8 @@ enum class CurrencyCode(
 
     companion object {
         fun fromCode(code: String): CurrencyCode =
-            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: USD
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) }
+                ?: throw IllegalArgumentException("Unsupported currency code: $code")
 
         /** Currencies offered in the creation picker, in display order. */
         val pickerOptions: List<CurrencyCode> = entries.toList()

@@ -25,6 +25,7 @@ import com.hearth.core.database.migrations.MIGRATION_1_2
 import com.hearth.core.database.migrations.MIGRATION_2_3
 import com.hearth.core.database.migrations.MIGRATION_3_4
 import com.hearth.core.database.migrations.MIGRATION_4_5
+import com.hearth.core.database.migrations.MIGRATION_5_6
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
@@ -40,7 +41,7 @@ class ReminderWorker(
             applicationContext,
             HearthDatabase::class.java,
             HearthDatabase.DATABASE_NAME,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .build()
         return try {
             val dueChores = database.choreDao().getDue(nowMillis())

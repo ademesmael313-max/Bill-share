@@ -17,17 +17,20 @@ data class Money(
 ) {
     operator fun plus(other: Money): Money {
         require(other.currency == currency) { "Currency mismatch: ${other.currency} vs $currency" }
-        return Money(amountMinor + other.amountMinor, currency)
+        return Money(MoneyMath.add(amountMinor, other.amountMinor), currency)
     }
 
     operator fun minus(other: Money): Money {
         require(other.currency == currency) { "Currency mismatch: ${other.currency} vs $currency" }
-        return Money(amountMinor - other.amountMinor, currency)
+        return Money(MoneyMath.subtract(amountMinor, other.amountMinor), currency)
     }
 
-    operator fun unaryMinus(): Money = Money(-amountMinor, currency)
+    operator fun unaryMinus(): Money = Money(MoneyMath.negate(amountMinor), currency)
 
-    fun abs(): Money = Money(kotlin.math.abs(amountMinor), currency)
+    fun abs(): Money = Money(MoneyMath.abs(amountMinor), currency)
+
+    /** Null when the absolute value cannot be represented by the Long model. */
+    fun absoluteOrNull(): Money? = runCatching { abs() }.getOrNull()
 
     val isZero: Boolean get() = amountMinor == 0L
     val isPositive: Boolean get() = amountMinor > 0L

@@ -30,7 +30,7 @@ fun HearthButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.minimumTouchTarget(),
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         contentPadding = ButtonDefaults.ContentPadding,
@@ -48,7 +48,7 @@ fun HearthOutlinedButton(
 ) {
     OutlinedButton(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.minimumTouchTarget(),
         enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         content = content,
@@ -65,7 +65,7 @@ fun HearthTextButton(
 ) {
     TextButton(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.minimumTouchTarget(),
         enabled = enabled,
         content = content,
     )

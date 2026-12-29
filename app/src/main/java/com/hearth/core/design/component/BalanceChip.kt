@@ -79,7 +79,8 @@ fun BalanceChip(
         contentColor = contentColor,
     ) {
         Text(
-            text = "${Money(amountMinor, currencyCode).abs().format()} $label",
+            text = "${Money(amountMinor, currencyCode).absoluteOrNull()?.format()
+                ?: "Amount out of range"} $label",
             style = MaterialTheme.typography.labelLarge.copy(
                 fontFeatureSettings = "tnum",
             ),

@@ -4,7 +4,6 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,23 +36,20 @@ fun SkeletonLoader(
     lines: Int = 3,
 ) {
     val animationsEnabled = rememberAnimationsEnabled()
-    val transition = rememberInfiniteTransition(label = "skeletonShimmer")
-    val shimmer by transition.animateFloat(
+    val transition = if (animationsEnabled) {
+        rememberInfiniteTransition(label = "skeletonShimmer")
+    } else {
+        null
+    }
+    val shimmer = transition?.animateFloat(
         initialValue = 0f,
-        targetValue = if (animationsEnabled) 1000f else 0f,
-        animationSpec = if (animationsEnabled) {
-            infiniteRepeatable(
-                animation = tween(
-                    durationMillis = 1200,
-                    easing = HearthMotion.Linear,
-                ),
-                repeatMode = RepeatMode.Restart,
-            )
-        } else {
-            snap<Float>()
-        },
+        targetValue = 1000f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1200, easing = HearthMotion.Linear),
+            repeatMode = RepeatMode.Restart,
+        ),
         label = "skeletonShimmerValue",
-    )
+    )?.value ?: 0f
     val base = MaterialTheme.colorScheme.surfaceVariant
     val highlight = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
     val brush = if (animationsEnabled) {

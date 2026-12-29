@@ -32,6 +32,9 @@ interface MemberDao {
     @Query("SELECT * FROM members WHERE householdId = :householdId")
     suspend fun getFinancialByHousehold(householdId: String): List<MemberEntity>
 
+    @Query("SELECT DISTINCT householdId FROM members WHERE accountId = :uid")
+    suspend fun getHouseholdIdsByAccount(uid: String): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(member: MemberEntity)
 
@@ -41,6 +44,6 @@ interface MemberDao {
     @Query("DELETE FROM members WHERE householdId = :householdId")
     suspend fun deleteByHousehold(householdId: String)
 
-    @Query("UPDATE members SET accountId = 'deleted-user', name = 'Former member', colorHex = NULL, archivedAt = COALESCE(archivedAt, updatedAt) WHERE accountId = :uid")
+    @Query("UPDATE members SET accountId = 'deleted-user', name = 'Former member', colorHex = NULL, archivedAt = COALESCE(archivedAt, updatedAt) WHERE accountId = :uid OR id IN (SELECT memberId FROM household_memberships WHERE uid = :uid)")
     suspend fun anonymizeAccount(uid: String)
 }

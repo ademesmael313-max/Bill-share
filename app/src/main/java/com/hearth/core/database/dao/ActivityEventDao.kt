@@ -16,6 +16,9 @@ interface ActivityEventDao {
     @Query("SELECT * FROM activity_events WHERE householdId = :householdId")
     suspend fun getByHousehold(householdId: String): List<ActivityEventEntity>
 
+    @Query("SELECT DISTINCT householdId FROM activity_events WHERE actorUid = :uid")
+    suspend fun getHouseholdIdsByActor(uid: String): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(event: ActivityEventEntity)
 

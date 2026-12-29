@@ -53,12 +53,13 @@ interface HouseholdRepository {
         type: HouseholdType = HouseholdType.ROOMMATES,
     ): Result<Household>
 
-    /** Creates the household and its first placeholder member in one transaction. */
+    /** Creates the household, first member, and an optional creator membership atomically. */
     suspend fun createHouseholdWithMember(
         name: String,
         type: HouseholdType,
         currencyCode: CurrencyCode,
         memberName: String,
+        creatorAccountId: String? = null,
     ): Result<Household>
 
     /** Adds a placeholder member. A stable avatar color is assigned when omitted. */

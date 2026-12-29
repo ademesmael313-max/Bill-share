@@ -17,6 +17,9 @@ interface SyncMutationDao {
     @Query("SELECT * FROM sync_mutations WHERE householdId = :householdId AND status = 'PENDING'")
     suspend fun getPendingByHousehold(householdId: String): List<SyncMutationEntity>
 
+    @Query("SELECT * FROM sync_mutations WHERE status = 'PENDING'")
+    suspend fun getAllPending(): List<SyncMutationEntity>
+
     @Query("SELECT * FROM sync_mutations WHERE householdId = :householdId")
     suspend fun getByHousehold(householdId: String): List<SyncMutationEntity>
 
@@ -32,12 +35,19 @@ interface SyncMutationDao {
     @Update
     suspend fun update(mutation: SyncMutationEntity)
 
-    @Query("UPDATE sync_mutations SET status = 'UPLOADED', lastError = NULL WHERE id = :id AND payloadJson = :payloadJson")
+    @Query("UPDATE sync_mutations SET status = 'UPLOADED', lastError = NULL WHERE id = :id AND payloadJson = :payloadJson AND status = 'PENDING'")
     suspend fun markUploaded(id: String, payloadJson: String): Int
 
-    @Query("UPDATE sync_mutations SET status = 'PENDING', attempts = :attempts, lastError = :error WHERE id = :id")
+    /** Rejoin removes tombstones; empty purged payloads are never requeued. */
+    @Query("DELETE FROM sync_mutations WHERE householdId = :householdId AND status = 'PURGED'")
+    suspend fun clearPurged(householdId: String)
+
+    @Query("SELECT COUNT(*) FROM sync_mutations WHERE householdId = :householdId AND status = 'PURGED'")
+    suspend fun purgedCount(householdId: String): Int
+
+    @Query("UPDATE sync_mutations SET status = 'PENDING', attempts = :attempts, lastError = :error WHERE id = :id AND status = 'PENDING'")
     suspend fun markFailed(id: String, attempts: Int, error: String)
 
-    @Query("UPDATE sync_mutations SET status = 'DISCARDED', lastError = NULL WHERE householdId = :householdId AND status = 'PENDING'")
+    @Query("UPDATE sync_mutations SET status = 'DISCARDED', payloadJson = '', lastError = NULL WHERE householdId = :householdId AND status = 'PENDING'")
     suspend fun discardPendingForHousehold(householdId: String)
 }

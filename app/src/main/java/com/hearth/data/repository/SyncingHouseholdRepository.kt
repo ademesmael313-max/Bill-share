@@ -1,5 +1,6 @@
 package com.hearth.data.repository
 
+import androidx.room.withTransaction
 import com.hearth.core.common.Result
 import com.hearth.core.database.HearthDatabase
 import com.hearth.data.sync.SyncOutbox
@@ -13,10 +14,11 @@ import com.hearth.domain.model.MemberAway
 import com.hearth.domain.model.RecurringBill
 import com.hearth.domain.model.Settlement
 import com.hearth.domain.repository.HouseholdRepository
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Adds sync queuing without changing the Room-backed feature APIs. */
+/** Adds sync queuing in the same Room transaction as each successful write. */
 @Singleton
 class SyncingHouseholdRepository @Inject constructor(
     private val delegate: HouseholdRepositoryImpl,
@@ -28,118 +30,140 @@ class SyncingHouseholdRepository @Inject constructor(
         name: String,
         currencyCode: CurrencyCode,
         type: HouseholdType,
-    ): Result<Household> = track(delegate.createHousehold(name, currencyCode, type))
+    ): Result<Household> = trackTransaction { delegate.createHousehold(name, currencyCode, type) }
 
     override suspend fun createHouseholdWithMember(
         name: String,
         type: HouseholdType,
         currencyCode: CurrencyCode,
         memberName: String,
-    ): Result<Household> = track(delegate.createHouseholdWithMember(name, type, currencyCode, memberName))
+        creatorAccountId: String?,
+    ): Result<Household> = trackTransaction {
+        delegate.createHouseholdWithMember(name, type, currencyCode, memberName, creatorAccountId)
+    }
 
     override suspend fun addMember(
         householdId: String,
         name: String,
         colorHex: String?,
         accountId: String?,
-    ): Result<Member> = track(delegate.addMember(householdId, name, colorHex, accountId))
+    ): Result<Member> = trackTransaction(householdId) {
+        delegate.addMember(householdId, name, colorHex, accountId)
+    }
 
     override suspend fun updateMember(memberId: String, name: String, colorHex: String?): Result<Member> =
-        track(delegate.updateMember(memberId, name, colorHex))
+        trackTransaction { delegate.updateMember(memberId, name, colorHex) }
 
     override suspend fun archiveMember(memberId: String): Result<Unit> {
         val householdId = database.memberDao().getById(memberId)?.householdId
-        return track(delegate.archiveMember(memberId), householdId)
+        return trackTransaction(householdId) { delegate.archiveMember(memberId) }
     }
 
     override suspend fun restoreMember(memberId: String): Result<Unit> {
         val householdId = database.memberDao().getById(memberId)?.householdId
-        return track(delegate.restoreMember(memberId), householdId)
+        return trackTransaction(householdId) { delegate.restoreMember(memberId) }
     }
 
     override suspend fun linkMemberToAccount(memberId: String, accountId: String): Result<Member> =
-        track(delegate.linkMemberToAccount(memberId, accountId))
+        trackTransaction { delegate.linkMemberToAccount(memberId, accountId) }
 
     override suspend fun removeMember(memberId: String): Result<Unit> {
         val householdId = database.memberDao().getById(memberId)?.householdId
-        return track(delegate.removeMember(memberId), householdId)
+        return trackTransaction(householdId) { delegate.removeMember(memberId) }
     }
 
     override suspend fun addExpense(expense: Expense): Result<Expense> =
-        track(delegate.addExpense(expense))
+        trackTransaction(expense.householdId) { delegate.addExpense(expense) }
 
     override suspend fun updateExpense(expense: Expense): Result<Expense> =
-        track(delegate.updateExpense(expense))
+        trackTransaction(expense.householdId) { delegate.updateExpense(expense) }
 
     override suspend fun deleteExpense(expenseId: String): Result<Unit> {
         val householdId = database.expenseDao().getById(expenseId)?.householdId
-        return track(delegate.deleteExpense(expenseId), householdId)
+        return trackTransaction(householdId) { delegate.deleteExpense(expenseId) }
     }
 
     override suspend fun restoreExpense(expenseId: String): Result<Unit> {
         val householdId = database.expenseDao().getById(expenseId)?.householdId
-        return track(delegate.restoreExpense(expenseId), householdId)
+        return trackTransaction(householdId) { delegate.restoreExpense(expenseId) }
     }
 
     override suspend fun createRecurringBill(bill: RecurringBill): Result<RecurringBill> =
-        track(delegate.createRecurringBill(bill))
+        trackTransaction(bill.householdId) { delegate.createRecurringBill(bill) }
 
     override suspend fun syncRecurringBills(householdId: String, nowEpochMillis: Long): Result<Unit> =
-        track(delegate.syncRecurringBills(householdId, nowEpochMillis), householdId)
+        trackTransaction(householdId) { delegate.syncRecurringBills(householdId, nowEpochMillis) }
 
     override suspend fun addSettlement(settlement: Settlement): Result<Settlement> =
-        track(delegate.addSettlement(settlement))
+        trackTransaction(settlement.householdId) { delegate.addSettlement(settlement) }
 
     override suspend fun reverseSettlement(settlementId: String, reason: String?): Result<Settlement> {
         val householdId = database.settlementDao().getById(settlementId)?.householdId
-        return track(delegate.reverseSettlement(settlementId, reason), householdId)
+        return trackTransaction(householdId) { delegate.reverseSettlement(settlementId, reason) }
     }
 
-    override suspend fun addChore(chore: Chore): Result<Chore> = track(delegate.addChore(chore))
+    override suspend fun addChore(chore: Chore): Result<Chore> =
+        trackTransaction(chore.householdId) { delegate.addChore(chore) }
 
     override suspend fun markChoreDone(
         choreId: String,
         performedByMemberId: String,
         atEpochMillis: Long,
-    ): Result<Chore> = track(delegate.markChoreDone(choreId, performedByMemberId, atEpochMillis))
+    ): Result<Chore> = trackTransaction {
+        delegate.markChoreDone(choreId, performedByMemberId, atEpochMillis)
+    }
 
     override suspend fun skipChore(
         choreId: String,
         skippedForMemberId: String,
         atEpochMillis: Long,
-    ): Result<Chore> = track(delegate.skipChore(choreId, skippedForMemberId, atEpochMillis))
+    ): Result<Chore> = trackTransaction {
+        delegate.skipChore(choreId, skippedForMemberId, atEpochMillis)
+    }
 
     override suspend fun swapChoreTurns(
         choreId: String,
         firstMemberId: String,
         secondMemberId: String,
-    ): Result<Chore> = track(delegate.swapChoreTurns(choreId, firstMemberId, secondMemberId))
+    ): Result<Chore> = trackTransaction {
+        delegate.swapChoreTurns(choreId, firstMemberId, secondMemberId)
+    }
 
     override suspend fun addAwayPeriod(awayPeriod: MemberAway): Result<MemberAway> =
-        track(delegate.addAwayPeriod(awayPeriod))
+        trackTransaction(awayPeriod.householdId) { delegate.addAwayPeriod(awayPeriod) }
 
     override suspend fun updateAwayPeriod(awayPeriod: MemberAway): Result<MemberAway> =
-        track(delegate.updateAwayPeriod(awayPeriod))
+        trackTransaction(awayPeriod.householdId) { delegate.updateAwayPeriod(awayPeriod) }
 
     override suspend fun deleteAwayPeriod(awayPeriodId: String, atEpochMillis: Long): Result<Unit> {
         val householdId = database.awayPeriodDao().getById(awayPeriodId)?.householdId
-        return track(delegate.deleteAwayPeriod(awayPeriodId, atEpochMillis), householdId)
+        return trackTransaction(householdId) { delegate.deleteAwayPeriod(awayPeriodId, atEpochMillis) }
     }
 
-    private suspend fun <T> track(result: Result<T>, householdId: String? = null): Result<T> {
-        if (result is Result.Success) {
-            val targetHouseholdId = householdId ?: when (val value = result.value) {
-                is Household -> value.id
-                is Member -> value.householdId
-                is Expense -> value.householdId
-                is RecurringBill -> value.householdId
-                is Settlement -> value.householdId
-                is Chore -> value.householdId
-                is MemberAway -> value.householdId
-                else -> null
+    private suspend fun <T> trackTransaction(
+        householdId: String? = null,
+        block: suspend () -> Result<T>,
+    ): Result<T> = try {
+        database.withTransaction {
+            val result = block()
+            if (result is Result.Success) {
+                val targetHouseholdId = householdId ?: when (val value = result.value) {
+                    is Household -> value.id
+                    is Member -> value.householdId
+                    is Expense -> value.householdId
+                    is RecurringBill -> value.householdId
+                    is Settlement -> value.householdId
+                    is Chore -> value.householdId
+                    is MemberAway -> value.householdId
+                    else -> null
+                }
+                outbox.recordLocalChange(targetHouseholdId)
             }
-            outbox.recordLocalChange(targetHouseholdId)
+            result
         }
-        return result
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Throwable) {
+        Result.Failure(error.message ?: "Could not save the change", error)
     }
 }
