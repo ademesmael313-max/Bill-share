@@ -1,0 +1,212 @@
+package com.hearth.feature.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hearth.R
+import com.hearth.core.design.component.HearthLoadingState
+import com.hearth.core.design.theme.HearthTheme
+import com.hearth.domain.model.CurrencyCode
+import com.hearth.domain.model.Household
+import com.hearth.domain.repository.ThemeMode
+
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    SettingsContent(
+        uiState = uiState,
+        onBack = onBack,
+        onThemeModeSelected = viewModel::onThemeModeSelected,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsContent(
+    uiState: SettingsUiState,
+    onBack: () -> Unit,
+    onThemeModeSelected: (ThemeMode) -> Unit,
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(text = stringResource(R.string.settings_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.common_back),
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (uiState.isLoading) {
+            HearthLoadingState(
+                message = stringResource(R.string.common_loading),
+                modifier = Modifier.padding(padding),
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(padding)
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .semantics {
+                        contentDescription = stringResource(R.string.a11y_settings)
+                    },
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                Column {
+                    Text(
+                        text = stringResource(R.string.settings_appearance_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_theme_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    ThemeOption(
+                        label = stringResource(R.string.settings_theme_system),
+                        selected = uiState.themeMode == ThemeMode.SYSTEM,
+                        onClick = { onThemeModeSelected(ThemeMode.SYSTEM) },
+                    )
+                    ThemeOption(
+                        label = stringResource(R.string.settings_theme_light),
+                        selected = uiState.themeMode == ThemeMode.LIGHT,
+                        onClick = { onThemeModeSelected(ThemeMode.LIGHT) },
+                    )
+                    ThemeOption(
+                        label = stringResource(R.string.settings_theme_dark),
+                        selected = uiState.themeMode == ThemeMode.DARK,
+                        onClick = { onThemeModeSelected(ThemeMode.DARK) },
+                    )
+                }
+                Column {
+                    Text(
+                        text = stringResource(R.string.settings_household_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_active_household_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = uiState.activeHousehold?.name
+                            ?: stringResource(R.string.common_empty),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Column {
+                    Text(
+                        text = stringResource(R.string.settings_about_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_about_text),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.settings_version),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeOption(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun SettingsPreview() {
+    HearthTheme {
+        SettingsContent(
+            uiState = SettingsUiState(
+                isLoading = false,
+                themeMode = ThemeMode.SYSTEM,
+                households = listOf(
+                    Household(
+                        id = "h1",
+                        name = "Maple Street Flat",
+                        currencyCode = CurrencyCode.ETB,
+                        createdAt = 0L,
+                        updatedAt = 0L,
+                    ),
+                ),
+                activeHouseholdId = "h1",
+            ),
+            onBack = {},
+            onThemeModeSelected = {},
+        )
+    }
+}

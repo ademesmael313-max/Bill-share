@@ -1,0 +1,22 @@
+package com.hearth.core.database.dao
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Update
+import com.hearth.core.database.entity.ChoreEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ChoreDao {
+
+    @Query("SELECT * FROM chores WHERE householdId = :householdId AND deletedAt IS NULL ORDER BY createdAt ASC")
+    fun observeByHousehold(householdId: String): Flow<List<ChoreEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(chore: ChoreEntity)
+
+    @Update
+    suspend fun update(chore: ChoreEntity)
+}
