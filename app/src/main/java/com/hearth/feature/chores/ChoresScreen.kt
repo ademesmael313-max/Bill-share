@@ -169,6 +169,7 @@ fun ChoresContent(
         }
     }.sortedBy { it.nextDueAt ?: Long.MAX_VALUE }
 
+    val choresDescription = stringResource(R.string.a11y_chores)
     Scaffold(
         topBar = {
             TopAppBar(
@@ -195,7 +196,7 @@ fun ChoresContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .semantics { contentDescription = stringResource(R.string.a11y_chores) },
+                .semantics { contentDescription = choresDescription },
         ) {
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),

@@ -80,17 +80,17 @@ private fun EmptyStateIllustration() {
     val floatOffset by transition.animateFloat(
         initialValue = 0f,
         targetValue = if (animationsEnabled) 8f else 0f,
-        animationSpec = if (animationsEnabled) {
-            infiniteRepeatable(
-                animation = tween(
+        animationSpec = infiniteRepeatable<Float>(
+            animation = if (animationsEnabled) {
+                tween(
                     durationMillis = HearthMotion.ExpressiveDurationMillis,
                     easing = HearthMotion.ExpressiveEasing,
-                ),
-                repeatMode = RepeatMode.Reverse,
-            )
-        } else {
-            snap<Float>()
-        },
+                )
+            } else {
+                snap<Float>()
+            },
+            repeatMode = RepeatMode.Reverse,
+        ),
         label = "emptyFloatValue",
     )
     val primary = MaterialTheme.colorScheme.primary

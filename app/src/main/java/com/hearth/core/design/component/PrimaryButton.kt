@@ -1,5 +1,7 @@
 package com.hearth.core.design.component
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
@@ -19,7 +21,7 @@ fun PrimaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    content: @Composable () -> Unit,
+    content: @Composable RowScope.() -> Unit,
 ) {
     Button(
         onClick = onClick,
@@ -28,9 +30,11 @@ fun PrimaryButton(
             .heightIn(min = 52.dp),
         enabled = enabled,
         shape = MaterialTheme.shapes.large,
-        contentPadding = ButtonDefaults.ContentPadding.copy(
+        contentPadding = PaddingValues(
             start = HearthSpacing.Large,
+            top = ButtonDefaults.ContentPadding.calculateTopPadding(),
             end = HearthSpacing.Large,
+            bottom = ButtonDefaults.ContentPadding.calculateBottomPadding(),
         ),
         content = content,
     )

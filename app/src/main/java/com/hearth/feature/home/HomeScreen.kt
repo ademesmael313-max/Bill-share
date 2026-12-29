@@ -123,6 +123,7 @@ fun HomeContent(
     val activities = (
         uiState.expenses.filter { !it.isDeleted }.map { expense ->
             HomeActivity(
+                id = "expense_${expense.id}",
                 title = expense.title,
                 detail = "Expense · ${Money(expense.amountMinor, expense.currencyCode).format()}",
                 timestamp = expense.dateEpochMillis,
@@ -130,6 +131,7 @@ fun HomeContent(
         } + uiState.choreCompletions.map { completion ->
             val member = uiState.members.firstOrNull { it.id == completion.memberId }
             HomeActivity(
+                id = "completion_${completion.id}",
                 title = if (completion.type == ChoreCompletionType.DONE) {
                     "Chore completed"
                 } else {
@@ -225,11 +227,12 @@ fun HomeContent(
                 )
             }
             else -> {
+                val homeDescription = stringResource(R.string.a11y_home)
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(padding)
-                        .semantics { contentDescription = stringResource(R.string.a11y_home) },
+                        .semantics { contentDescription = homeDescription },
                     contentPadding = PaddingValues(
                         start = 24.dp,
                         end = 24.dp,
@@ -439,6 +442,7 @@ private fun DashboardChoreRow(chore: Chore, assignee: Member?) {
 }
 
 private data class HomeActivity(
+    val id: String,
     val title: String,
     val detail: String,
     val timestamp: Long,

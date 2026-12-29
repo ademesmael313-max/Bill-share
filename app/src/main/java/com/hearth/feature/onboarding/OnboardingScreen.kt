@@ -26,15 +26,14 @@ import androidx.compose.material.icons.filled.SyncAlt
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.menuAnchor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -104,6 +103,7 @@ fun OnboardingScreen(
 fun OnboardingIntroContent(onContinue: () -> Unit, onOpenAuth: (() -> Unit)? = null) {
     val animationsEnabled = rememberAnimationsEnabled()
     var page by rememberSaveable { mutableStateOf(0) }
+    val onboardingDescription = stringResource(R.string.a11y_onboarding)
     val parallax by animateFloatAsState(
         targetValue = page.toFloat(),
         animationSpec = HearthMotion.springOrSnap<Float>(
@@ -119,7 +119,7 @@ fun OnboardingIntroContent(onContinue: () -> Unit, onOpenAuth: (() -> Unit)? = n
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 20.dp)
-            .semantics { contentDescription = stringResource(R.string.a11y_onboarding) },
+            .semantics { contentDescription = onboardingDescription },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -362,7 +362,7 @@ fun OnboardingContent(
                 readOnly = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .menuAnchor(),
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
                 trailingIcon = {
                     ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeExpanded)
                 },
@@ -411,7 +411,7 @@ fun OnboardingContent(
                 readOnly = true,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .menuAnchor(),
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable),
                 trailingIcon = {
                     ExposedDropdownMenuDefaults.TrailingIcon(expanded = currencyExpanded)
                 },

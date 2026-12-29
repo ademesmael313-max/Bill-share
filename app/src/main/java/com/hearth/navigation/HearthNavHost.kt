@@ -11,7 +11,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.findStartDestination
 import androidx.navigation.toRoute
 import com.hearth.BuildConfig
 import com.hearth.R
@@ -111,7 +110,7 @@ fun HearthNavHost(
                     onOpenAuth = { navController.navigate(AuthRoute) },
                     onRedeemed = {
                         navController.navigate(MainShellRoute) {
-                            popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                            popUpTo(startDestination) { inclusive = true }
                             launchSingleTop = true
                         }
                     },

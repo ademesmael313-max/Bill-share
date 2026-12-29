@@ -76,6 +76,7 @@ fun PaymentFlowAnimation(
                 .align(Alignment.TopEnd)
                 .padding(end = 16.dp, top = 16.dp),
         )
+        val primary = MaterialTheme.colorScheme.primary
         Canvas(modifier = Modifier.matchParentSize()) {
             val start = Offset(40.dp.toPx(), 40.dp.toPx())
             val end = Offset(size.width - 40.dp.toPx(), 40.dp.toPx())
@@ -86,7 +87,7 @@ fun PaymentFlowAnimation(
             }
             drawPath(
                 path = arc,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
+                color = primary.copy(alpha = 0.3f),
                 style = Stroke(
                     width = 2.dp.toPx(),
                     cap = StrokeCap.Round,
@@ -99,7 +100,7 @@ fun PaymentFlowAnimation(
                 y = inverse * inverse * start.y + 2f * inverse * t * control.y + t * t * end.y,
             )
             drawCircle(
-                color = MaterialTheme.colorScheme.primary,
+                color = primary,
                 radius = 8.dp.toPx(),
                 center = point,
             )

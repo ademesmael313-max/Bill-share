@@ -179,10 +179,11 @@ private fun BalancesContent(
 ) {
     val currencyCode = uiState.household?.currencyCode ?: CurrencyCode.USD
     val history = uiState.settlements.sortedByDescending { it.effectiveDateEpochMillis }
+    val balancesDescription = stringResource(R.string.a11y_balances)
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .semantics { contentDescription = stringResource(R.string.a11y_balances) },
+            .semantics { contentDescription = balancesDescription },
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
