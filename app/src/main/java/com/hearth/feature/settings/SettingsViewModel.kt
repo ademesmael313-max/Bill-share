@@ -26,12 +26,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             combine(
                 settingsRepository.observeThemeMode(),
+                settingsRepository.observeDynamicColor(),
                 householdRepository.observeHouseholds(),
                 settingsRepository.observeActiveHouseholdId(),
-            ) { themeMode, households, activeId ->
+            ) { themeMode, dynamicColor, households, activeId ->
                 SettingsUiState(
                     isLoading = false,
                     themeMode = themeMode,
+                    dynamicColor = dynamicColor,
                     households = households,
                     activeHouseholdId = activeId,
                 )
@@ -44,6 +46,12 @@ class SettingsViewModel @Inject constructor(
     fun onThemeModeSelected(mode: ThemeMode) {
         viewModelScope.launch {
             settingsRepository.setThemeMode(mode)
+        }
+    }
+
+    fun onDynamicColorChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setDynamicColor(enabled)
         }
     }
 }

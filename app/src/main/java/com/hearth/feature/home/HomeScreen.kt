@@ -250,7 +250,9 @@ private fun TotalSpentCard(
             Spacer(Modifier.height(4.dp))
             Text(
                 text = Money(totalSpentMinor, currencyCode).format(),
-                style = MaterialTheme.typography.displayMedium,
+                style = MaterialTheme.typography.displayMedium.copy(
+                    fontFeatureSettings = "tnum",
+                ),
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
         }
@@ -293,7 +295,9 @@ private fun BalanceRow(
         }
         Text(
             text = balance.money.abs().format(),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontFeatureSettings = "tnum",
+            ),
             color = if (balance.isOwed) {
                 MaterialTheme.colorScheme.secondary
             } else if (balance.isOwing) {

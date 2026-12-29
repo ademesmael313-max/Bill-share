@@ -1,5 +1,6 @@
 package com.hearth.feature.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -40,7 +42,8 @@ import com.hearth.domain.repository.ThemeMode
 
 @Composable
 fun SettingsScreen(
-    onBack: () -> Unit,
+    onBack: (() -> Unit)? = null,
+    onOpenGallery: (() -> Unit)? = null,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -48,7 +51,9 @@ fun SettingsScreen(
     SettingsContent(
         uiState = uiState,
         onBack = onBack,
+        onOpenGallery = onOpenGallery,
         onThemeModeSelected = viewModel::onThemeModeSelected,
+        onDynamicColorChanged = viewModel::onDynamicColorChanged,
     )
 }
 
@@ -56,19 +61,23 @@ fun SettingsScreen(
 @Composable
 fun SettingsContent(
     uiState: SettingsUiState,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
+    onOpenGallery: (() -> Unit)?,
     onThemeModeSelected: (ThemeMode) -> Unit,
+    onDynamicColorChanged: (Boolean) -> Unit,
 ) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(text = stringResource(R.string.settings_title)) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.common_back),
-                        )
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.common_back),
+                            )
+                        }
                     }
                 },
             )
@@ -119,6 +128,28 @@ fun SettingsContent(
                         selected = uiState.themeMode == ThemeMode.DARK,
                         onClick = { onThemeModeSelected(ThemeMode.DARK) },
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.settings_dynamic_color_label),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_dynamic_color_hint),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = uiState.dynamicColor,
+                            onCheckedChange = onDynamicColorChanged,
+                        )
+                    }
                 }
                 Column {
                     Text(
@@ -139,6 +170,23 @@ fun SettingsContent(
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                }
+                if (onOpenGallery != null) {
+                    Column(
+                        modifier = Modifier.clickable(onClick = onOpenGallery),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.settings_gallery_label),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.settings_gallery_hint),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Column {
                     Text(
@@ -205,8 +253,10 @@ private fun SettingsPreview() {
                 ),
                 activeHouseholdId = "h1",
             ),
-            onBack = {},
+            onBack = null,
+            onOpenGallery = {},
             onThemeModeSelected = {},
+            onDynamicColorChanged = {},
         )
     }
 }

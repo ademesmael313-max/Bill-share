@@ -1,0 +1,158 @@
+package com.hearth.navigation
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.TaskAlt
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.ReceiptLong
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.navigation.NavDestination
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import com.hearth.R
+import com.hearth.core.design.HearthMotion
+import com.hearth.core.design.rememberAnimationsEnabled
+import com.hearth.feature.bills.BillsScreen
+import com.hearth.feature.chores.ChoresScreen
+import com.hearth.feature.home.HomeScreen
+import com.hearth.feature.settings.SettingsScreen
+
+private data class Tab(
+    val route: Any,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+)
+
+private val Tabs = listOf(
+    Tab(HomeRoute, R.string.nav_home, Icons.Filled.Home, Icons.Outlined.Home),
+    Tab(BillsRoute, R.string.nav_bills, Icons.Filled.ReceiptLong, Icons.Outlined.ReceiptLong),
+    Tab(ChoresRoute, R.string.nav_chores, Icons.Filled.TaskAlt, Icons.Outlined.TaskAlt),
+    Tab(SettingsRoute, R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings),
+)
+
+/**
+ * Main shell: bottom navigation (Home, Bills, Chores, Settings) with
+ * animated selected icons and smooth fade transitions between tabs.
+ * Edge-to-edge: the Scaffold handles system-bar insets.
+ */
+@Composable
+fun MainShell(
+    onOpenHousehold: (String) -> Unit,
+    onOpenGallery: (() -> Unit)? = null,
+) {
+    val navController = rememberNavController()
+    val animationsEnabled = rememberAnimationsEnabled()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val destination: NavDestination? = backStackEntry?.destination
+    val currentTabIndex = when {
+        destination?.hasRoute<HomeRoute>() == true -> 0
+        destination?.hasRoute<BillsRoute>() == true -> 1
+        destination?.hasRoute<ChoresRoute>() == true -> 2
+        destination?.hasRoute<SettingsRoute>() == true -> 3
+        else -> 0
+    }
+
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                Tabs.forEachIndexed { index, tab ->
+                    val selected = index == currentTabIndex
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = {
+                            if (!selected) {
+                                navController.navigate(tab.route) {
+                                    popUpTo(HomeRoute) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            }
+                        },
+                        icon = {
+                            val scale by animateFloatAsState(
+                                targetValue = if (selected) 1.15f else 1f,
+                                animationSpec = HearthMotion.springOrSnap(
+                                    animationsEnabled = animationsEnabled,
+                                    spec = HearthMotion.QuickSpring,
+                                ),
+                                label = "tabIconScale",
+                            )
+                            Icon(
+                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                contentDescription = stringResource(tab.labelRes),
+                                modifier = Modifier.size((24f * scale).dp),
+                            )
+                        },
+                        label = { Text(text = stringResource(tab.labelRes)) },
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(
+            navController = navController,
+            startDestination = HomeRoute,
+            modifier = Modifier.padding(padding),
+            enterTransition = {
+                fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled))
+            },
+            exitTransition = {
+                fadeOut(animationSpec = HearthMotion.standardTween(animationsEnabled))
+            },
+            popEnterTransition = {
+                fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled))
+            },
+            popExitTransition = {
+                fadeOut(animationSpec = HearthMotion.standardTween(animationsEnabled))
+            },
+        ) {
+            composable<HomeRoute> {
+                HomeScreen(
+                    onOpenSettings = {
+                        navController.navigate(SettingsRoute) {
+                            popUpTo(HomeRoute) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onOpenHousehold = onOpenHousehold,
+                )
+            }
+            composable<BillsRoute> {
+                BillsScreen()
+            }
+            composable<ChoresRoute> {
+                ChoresScreen()
+            }
+            composable<SettingsRoute> {
+                SettingsScreen(
+                    onBack = null,
+                    onOpenGallery = onOpenGallery,
+                )
+            }
+        }
+    }
+}

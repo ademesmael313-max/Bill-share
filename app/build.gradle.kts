@@ -8,7 +8,9 @@ plugins {
 }
 
 android {
-    namespace = "com.hearth.app"
+    // Keep generated R/BuildConfig in com.hearth to match the source and manifest.
+    // The installed application id remains com.hearth.app.
+    namespace = "com.hearth"
     compileSdk = 34
 
     defaultConfig {
