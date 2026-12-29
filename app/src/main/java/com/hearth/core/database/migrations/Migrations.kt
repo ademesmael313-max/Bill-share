@@ -13,3 +13,42 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         database.execSQL("ALTER TABLE members ADD COLUMN archivedAt INTEGER")
     }
 }
+
+/** Room v2 → v3: exact shares, expense metadata, and recurring-bill templates. */
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL(
+            "ALTER TABLE expenses ADD COLUMN splitAmountsMinorCsv TEXT NOT NULL DEFAULT ''",
+        )
+        database.execSQL(
+            "ALTER TABLE expenses ADD COLUMN splitMode TEXT NOT NULL DEFAULT 'EQUAL'",
+        )
+        database.execSQL("ALTER TABLE expenses ADD COLUMN note TEXT")
+        database.execSQL("ALTER TABLE expenses ADD COLUMN recurrenceKey TEXT")
+        database.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_expenses_recurrenceKey ON expenses (recurrenceKey)",
+        )
+        database.execSQL(
+            "CREATE TABLE IF NOT EXISTS recurring_bills (" +
+                "id TEXT NOT NULL, " +
+                "householdId TEXT NOT NULL, " +
+                "title TEXT NOT NULL, " +
+                "amountMinor INTEGER NOT NULL, " +
+                "currencyCode TEXT NOT NULL, " +
+                "paidByMemberId TEXT NOT NULL, " +
+                "splitMemberIdsCsv TEXT NOT NULL, " +
+                "splitAmountsMinorCsv TEXT NOT NULL, " +
+                "splitMode TEXT NOT NULL, " +
+                "category TEXT, " +
+                "note TEXT, " +
+                "startDateEpochMillis INTEGER NOT NULL, " +
+                "frequency TEXT NOT NULL, " +
+                "customIntervalDays INTEGER, " +
+                "nextDueAt INTEGER NOT NULL, " +
+                "createdAt INTEGER NOT NULL, " +
+                "updatedAt INTEGER NOT NULL, " +
+                "deletedAt INTEGER, " +
+                "PRIMARY KEY(id))",
+        )
+    }
+}

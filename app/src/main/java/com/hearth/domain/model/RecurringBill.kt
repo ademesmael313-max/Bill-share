@@ -1,0 +1,28 @@
+package com.hearth.domain.model
+
+/**
+ * A recurring expense template. Generated occurrences are separate Expense
+ * rows with deterministic recurrence keys, so reopening the app is idempotent.
+ */
+data class RecurringBill(
+    val id: String,
+    val householdId: String,
+    val title: String,
+    val amountMinor: Long,
+    val currencyCode: CurrencyCode,
+    val paidByMemberId: String,
+    val splitMemberIds: List<String>,
+    val splitAmountsMinor: List<Long>,
+    val splitMode: SplitMode,
+    val category: String?,
+    val note: String?,
+    val startDateEpochMillis: Long,
+    val frequency: RecurrenceFrequency,
+    val customIntervalDays: Int?,
+    val nextDueAt: Long,
+    val createdAt: Long,
+    val updatedAt: Long,
+    val deletedAt: Long? = null,
+) {
+    val isDeleted: Boolean get() = deletedAt != null
+}

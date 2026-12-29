@@ -17,9 +17,22 @@ interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE householdId = :householdId AND deletedAt IS NULL")
     suspend fun getByHousehold(householdId: String): List<ExpenseEntity>
 
+    @Query("SELECT * FROM expenses WHERE id = :id")
+    suspend fun getById(id: String): ExpenseEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(expense: ExpenseEntity)
 
+    /** Recurring generation is idempotent even if two syncs race. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIgnore(expense: ExpenseEntity): Long
+
     @Update
     suspend fun update(expense: ExpenseEntity)
+
+    @Query("UPDATE expenses SET deletedAt = :deletedAt, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun softDelete(id: String, deletedAt: Long, updatedAt: Long)
+
+    @Query("UPDATE expenses SET deletedAt = NULL, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun restore(id: String, updatedAt: Long)
 }

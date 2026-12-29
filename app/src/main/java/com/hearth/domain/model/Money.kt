@@ -11,8 +11,7 @@ import java.util.Locale
  * @param amountMinor amount in minor units (e.g. cents for USD).
  * @param currency the currency this amount is denominated in.
  */
-@JvmInline
-value class Money(
+data class Money(
     val amountMinor: Long,
     val currency: CurrencyCode = CurrencyCode.USD,
 ) {
