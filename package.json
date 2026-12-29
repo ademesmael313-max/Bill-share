@@ -4,7 +4,8 @@
   "scripts": {
     "test:rules": "firebase emulators:exec --project hearth-rules-test --only firestore,auth \"npm run test:rules:inner\"",
     "test:rules:inner": "jest --runInBand",
-    "test": "npm run test:rules"
+    "test:record-utils": "node --test functions/recordUtils.test.js",
+    "test": "npm run test:record-utils && npm run test:rules"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^3.0.4",

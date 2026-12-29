@@ -11,6 +11,7 @@ import com.hearth.core.database.entity.ChoreEntity
 import com.hearth.core.database.entity.MemberAwayEntity
 import com.hearth.core.database.entity.ExpenseEntity
 import com.hearth.core.database.entity.HouseholdEntity
+import com.hearth.core.database.entity.HouseholdMembershipEntity
 import com.hearth.core.database.entity.MemberEntity
 import com.hearth.core.database.entity.RecurringBillEntity
 import com.hearth.core.database.entity.SettlementEntity
@@ -132,16 +133,30 @@ class HouseholdRepositoryImpl @Inject constructor(
         type: HouseholdType,
         currencyCode: CurrencyCode,
         memberName: String,
+        creatorAccountId: String? = null,
     ): Result<Household> = runCatchingResult {
         val household = newHousehold(name, currencyCode, type)
+        val accountId = creatorAccountId?.trim()?.ifEmpty { null }
         val member = newMember(
             householdId = household.id,
             name = memberName,
             colorHex = MemberColors.forIndex(0),
+            accountId = accountId,
         )
         database.withTransaction {
             database.householdDao().insert(household.toEntity())
             database.memberDao().insert(member.toEntity())
+            if (accountId != null) {
+                database.householdMembershipDao().insert(
+                    HouseholdMembershipEntity(
+                        id = "${household.id}_$accountId",
+                        householdId = household.id,
+                        uid = accountId,
+                        memberId = member.id,
+                        joinedAt = member.createdAt,
+                    ),
+                )
+            }
         }
         household
     }
@@ -229,16 +244,38 @@ class HouseholdRepositoryImpl @Inject constructor(
     override suspend fun addExpense(expense: Expense): Result<Expense> =
         runCatchingResult {
             val normalized = expense.normalizedForStorage()
-            database.expenseDao().insert(normalized.toEntity())
+            database.withTransaction {
+                require(database.expenseDao().getById(normalized.id) == null) {
+                    "Expense already exists: ${normalized.id}"
+                }
+                validateFinancialRecord(
+                    householdId = normalized.householdId,
+                    currencyCode = normalized.currencyCode,
+                    paidByMemberId = normalized.paidByMemberId,
+                    splitMemberIds = normalized.splitMemberIds,
+                )
+                database.expenseDao().insert(normalized.toEntity())
+            }
             normalized
         }
 
     override suspend fun updateExpense(expense: Expense): Result<Expense> =
         runCatchingResult {
-            database.expenseDao().getById(expense.id)
-                ?: error("Expense not found: ${expense.id}")
             val normalized = expense.normalizedForStorage().copy(updatedAt = nowMillis())
-            database.expenseDao().update(normalized.toEntity())
+            database.withTransaction {
+                val existing = database.expenseDao().getById(expense.id)
+                    ?: error("Expense not found: ${expense.id}")
+                require(existing.householdId == normalized.householdId) {
+                    "An expense cannot be moved to another household"
+                }
+                validateFinancialRecord(
+                    householdId = normalized.householdId,
+                    currencyCode = normalized.currencyCode,
+                    paidByMemberId = normalized.paidByMemberId,
+                    splitMemberIds = normalized.splitMemberIds,
+                )
+                database.expenseDao().update(normalized.toEntity())
+            }
             normalized
         }
 
@@ -262,7 +299,18 @@ class HouseholdRepositoryImpl @Inject constructor(
     override suspend fun createRecurringBill(bill: RecurringBill): Result<RecurringBill> =
         runCatchingResult {
             val normalized = bill.normalizedForStorage()
-            database.recurringBillDao().insert(normalized.toEntity())
+            database.withTransaction {
+                require(database.recurringBillDao().getById(normalized.id) == null) {
+                    "Recurring bill already exists: ${normalized.id}"
+                }
+                validateFinancialRecord(
+                    householdId = normalized.householdId,
+                    currencyCode = normalized.currencyCode,
+                    paidByMemberId = normalized.paidByMemberId,
+                    splitMemberIds = normalized.splitMemberIds,
+                )
+                database.recurringBillDao().insert(normalized.toEntity())
+            }
             normalized
         }
 
@@ -297,7 +345,14 @@ class HouseholdRepositoryImpl @Inject constructor(
                         updatedAt = nowEpochMillis,
                         recurrenceKey = recurrenceKey,
                     )
-                    database.expenseDao().insertIgnore(expense.toEntity())
+                    val normalizedExpense = expense.normalizedForStorage()
+                    validateFinancialRecord(
+                        householdId = normalizedExpense.householdId,
+                        currencyCode = normalizedExpense.currencyCode,
+                        paidByMemberId = normalizedExpense.paidByMemberId,
+                        splitMemberIds = normalizedExpense.splitMemberIds,
+                    )
+                    database.expenseDao().insertIgnore(normalizedExpense.toEntity())
                     nextDueAt = RecurrenceCalculator.nextOccurrence(
                         startDateEpochMillis = bill.startDateEpochMillis,
                         previousOccurrenceEpochMillis = nextDueAt,
@@ -373,7 +428,16 @@ class HouseholdRepositoryImpl @Inject constructor(
                 startDateEpochMillis = start,
                 nextDueAt = chore.nextDueAt ?: start,
             )
-            database.choreDao().insert(normalized.toEntity())
+            require(order.distinct().size == order.size) { "Chore participants must be unique" }
+            database.withTransaction {
+                require(database.choreDao().getById(normalized.id) == null) {
+                    "Chore already exists: ${normalized.id}"
+                }
+                validateChoreMembers(normalized.householdId, normalized.effectiveRotationOrder)
+                validateChoreMembers(normalized.householdId, normalized.effectiveParticipants)
+                validateChoreMembers(normalized.householdId, listOf(normalized.assignedMemberId))
+                database.choreDao().insert(normalized.toEntity())
+            }
             normalized
         }
 
@@ -394,6 +458,7 @@ class HouseholdRepositoryImpl @Inject constructor(
                 ?: error("Chore not found: $choreId")
             require(entity.deletedAt == null) { "Chore has been removed" }
             val chore = entity.toDomain()
+            requireMemberInHousehold(chore.householdId, performedByMemberId, "Chore performer")
             val away = database.awayPeriodDao().getByHousehold(chore.householdId).map { it.toDomain() }
             val rotation = ChoreRotation.advanceTurn(chore, atEpochMillis, away)
             val updated = chore.copy(
@@ -430,6 +495,10 @@ class HouseholdRepositoryImpl @Inject constructor(
                 ?: error("Chore not found: $choreId")
             require(entity.deletedAt == null) { "Chore has been removed" }
             val chore = entity.toDomain()
+            requireMemberInHousehold(chore.householdId, skippedForMemberId, "Skipped member")
+            require(skippedForMemberId in chore.effectiveRotationOrder) {
+                "Skipped member is not a chore participant"
+            }
             val away = database.awayPeriodDao().getByHousehold(chore.householdId).map { it.toDomain() }
             val rotation = ChoreRotation.advanceTurn(chore, atEpochMillis, away)
             val updated = chore.copy(
@@ -464,6 +533,9 @@ class HouseholdRepositoryImpl @Inject constructor(
                 ?: error("Chore not found: $choreId")
             require(entity.deletedAt == null) { "Chore has been removed" }
             val chore = entity.toDomain()
+            require(firstMemberId in chore.effectiveRotationOrder &&
+                secondMemberId in chore.effectiveRotationOrder
+            ) { "Both members must be chore participants" }
             val order = ChoreRotation.swapTurns(
                 chore.effectiveRotationOrder, firstMemberId, secondMemberId,
             )
@@ -488,16 +560,27 @@ class HouseholdRepositoryImpl @Inject constructor(
 
     override suspend fun addAwayPeriod(awayPeriod: MemberAway): Result<MemberAway> =
         runCatchingResult {
-            validateAwayPeriod(awayPeriod)
-            database.awayPeriodDao().insert(awayPeriod.toEntity())
+            database.withTransaction {
+                validateAwayPeriod(awayPeriod)
+                require(database.awayPeriodDao().getById(awayPeriod.id) == null) {
+                    "Away period already exists: ${awayPeriod.id}"
+                }
+                database.awayPeriodDao().insert(awayPeriod.toEntity())
+            }
             awayPeriod
         }
 
     override suspend fun updateAwayPeriod(awayPeriod: MemberAway): Result<MemberAway> =
         runCatchingResult {
-            validateAwayPeriod(awayPeriod)
-            database.awayPeriodDao().getById(awayPeriod.id) ?: error("Away period not found")
-            database.awayPeriodDao().update(awayPeriod.toEntity())
+            database.withTransaction {
+                validateAwayPeriod(awayPeriod)
+                val existing = database.awayPeriodDao().getById(awayPeriod.id)
+                    ?: error("Away period not found")
+                require(existing.householdId == awayPeriod.householdId) {
+                    "An away period cannot be moved to another household"
+                }
+                database.awayPeriodDao().update(awayPeriod.toEntity())
+            }
             awayPeriod
         }
 
@@ -508,10 +591,35 @@ class HouseholdRepositoryImpl @Inject constructor(
         database.awayPeriodDao().softDelete(awayPeriodId, atEpochMillis, atEpochMillis)
     }
 
-    private fun validateAwayPeriod(awayPeriod: MemberAway) {
+    private suspend fun validateAwayPeriod(awayPeriod: MemberAway) {
+        require(awayPeriod.householdId.isNotBlank()) { "Household id cannot be blank" }
+        require(database.householdDao().getById(awayPeriod.householdId) != null) {
+            "Household not found: ${awayPeriod.householdId}"
+        }
         require(awayPeriod.memberId.isNotBlank()) { "Member cannot be blank" }
+        requireMemberInHousehold(awayPeriod.householdId, awayPeriod.memberId, "Away member")
         require(awayPeriod.startDateEpochMillis <= awayPeriod.endDateEpochMillis) {
             "Away start date must be on or before the end date"
+        }
+    }
+
+    private suspend fun validateChoreMembers(householdId: String, memberIds: List<String>) {
+        require(memberIds.isNotEmpty()) { "At least one member is required" }
+        memberIds.forEach { memberId ->
+            requireMemberInHousehold(householdId, memberId, "Chore member")
+        }
+    }
+
+    private suspend fun requireMemberInHousehold(
+        householdId: String,
+        memberId: String,
+        label: String,
+    ) {
+        require(memberId.isNotBlank()) { "$label cannot be blank" }
+        val member = database.memberDao().getById(memberId)
+            ?: error("$label is not an active household member: $memberId")
+        require(member.householdId == householdId) {
+            "$label must belong to household $householdId"
         }
     }
 
@@ -598,15 +706,13 @@ class HouseholdRepositoryImpl @Inject constructor(
         require(splitMemberIds.distinct().size == splitMemberIds.size) {
             "Participant ids must be unique"
         }
-        val normalizedShares = when {
-            splitAmountsMinor.size == splitMemberIds.size &&
-                splitAmountsMinor.isNotEmpty() && splitAmountsMinor.sum() == amountMinor ->
-                splitAmountsMinor
-            splitMode == SplitMode.EQUAL && splitAmountsMinor.isEmpty() ->
-                SplitCalculator.splitEqual(amountMinor, splitMemberIds).map { it.amountMinor }
-            else -> error("Expense shares must exactly equal the total")
-        }
-        require(normalizedShares.all { it >= 0L }) { "Expense shares cannot be negative" }
+        val normalizedShares = normalizeShares(
+            amountMinor = amountMinor,
+            splitMemberIds = splitMemberIds,
+            splitAmountsMinor = splitAmountsMinor,
+            splitMode = splitMode,
+            label = "Expense",
+        )
         return copy(splitAmountsMinor = normalizedShares)
     }
 
@@ -623,16 +729,52 @@ class HouseholdRepositoryImpl @Inject constructor(
         require(nextDueAt >= startDateEpochMillis) {
             "Next due date cannot be before the first occurrence"
         }
-        val normalizedShares = when {
-            splitAmountsMinor.size == splitMemberIds.size &&
-                splitAmountsMinor.isNotEmpty() && splitAmountsMinor.sum() == amountMinor ->
-                splitAmountsMinor
-            splitMode == SplitMode.EQUAL && splitAmountsMinor.isEmpty() ->
-                SplitCalculator.splitEqual(amountMinor, splitMemberIds).map { it.amountMinor }
-            else -> error("Bill shares must exactly equal the total")
-        }
-        require(normalizedShares.all { it >= 0L }) { "Bill shares cannot be negative" }
+        val normalizedShares = normalizeShares(
+            amountMinor = amountMinor,
+            splitMemberIds = splitMemberIds,
+            splitAmountsMinor = splitAmountsMinor,
+            splitMode = splitMode,
+            label = "Bill",
+        )
         return copy(splitAmountsMinor = normalizedShares)
+    }
+
+    private suspend fun validateFinancialRecord(
+        householdId: String,
+        currencyCode: CurrencyCode,
+        paidByMemberId: String,
+        splitMemberIds: List<String>,
+    ) {
+        val household = database.householdDao().getById(householdId)
+            ?: error("Household not found: $householdId")
+        require(household.currencyCode.equals(currencyCode.code, ignoreCase = true)) {
+            "Expense currency must match the household currency"
+        }
+        require(paidByMemberId.isNotBlank()) { "Select a payer" }
+        val memberIds = database.memberDao().getFinancialByHousehold(householdId).map { it.id }.toSet()
+        require(paidByMemberId in memberIds) { "Payer is not in this household" }
+        require(splitMemberIds.all { it in memberIds }) {
+            "Every participant must belong to this household"
+        }
+    }
+
+    private fun normalizeShares(
+        amountMinor: Long,
+        splitMemberIds: List<String>,
+        splitAmountsMinor: List<Long>,
+        splitMode: SplitMode,
+        label: String,
+    ): List<Long> {
+        if (splitAmountsMinor.isEmpty() && splitMode == SplitMode.EQUAL) {
+            return SplitCalculator.splitEqual(amountMinor, splitMemberIds).map { it.amountMinor }
+        }
+        val evaluation = SplitCalculator.evaluateExact(
+            amountMinor = amountMinor,
+            memberIds = splitMemberIds,
+            amountsMinor = splitAmountsMinor,
+        )
+        require(evaluation.isValid) { "$label shares must exactly equal the total" }
+        return splitAmountsMinor
     }
 
     private fun requireName(value: String, label: String): String {

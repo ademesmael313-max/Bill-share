@@ -60,7 +60,6 @@ import com.hearth.domain.model.Money
 import com.hearth.domain.model.Settlement
 import com.hearth.domain.model.format
 import kotlinx.coroutines.delay
-import kotlin.math.abs
 
 @Composable
 fun BalancesScreen(
@@ -262,7 +261,10 @@ private fun BalancesContent(
                 )
             }
         } else {
-            items(uiState.suggestions) { suggestion ->
+            items(
+                items = uiState.suggestions,
+                key = { "${it.fromMemberId}:${it.toMemberId}" },
+            ) { suggestion ->
                 SuggestionCard(
                     suggestion = suggestion,
                     members = uiState.members,
@@ -367,7 +369,8 @@ private fun SuggestionCard(
                     fromName,
                     Money(suggestion.amountMinor, currencyCode).format(),
                     toName,
-                    Money(abs(suggestion.debtorBalanceBefore), currencyCode).format(),
+                    Money(suggestion.debtorBalanceBefore, currencyCode).absoluteOrNull()?.format()
+                        ?: "Amount out of range",
                     Money(suggestion.creditorBalanceBefore, currencyCode).format(),
                 ),
                 style = MaterialTheme.typography.bodySmall,
@@ -376,8 +379,10 @@ private fun SuggestionCard(
             Text(
                 text = stringResource(
                     R.string.balances_after_amount,
-                    Money(abs(suggestion.debtorBalanceAfter), currencyCode).format(),
-                    Money(abs(suggestion.creditorBalanceAfter), currencyCode).format(),
+                    Money(suggestion.debtorBalanceAfter, currencyCode).absoluteOrNull()?.format()
+                        ?: "Amount out of range",
+                    Money(suggestion.creditorBalanceAfter, currencyCode).absoluteOrNull()?.format()
+                        ?: "Amount out of range",
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

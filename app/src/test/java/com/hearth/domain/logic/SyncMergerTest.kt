@@ -7,6 +7,7 @@ import com.hearth.domain.model.Household
 import com.hearth.domain.model.HouseholdSnapshot
 import com.hearth.domain.model.SplitMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SyncMergerTest {
@@ -92,6 +93,53 @@ class SyncMergerTest {
 
         assertEquals(300L, merged.expenses.single().amountMinor)
         assertEquals(0, merged.activityEvents.size)
+    }
+
+    @Test
+    fun `missing acknowledged remote record fails instead of resurrecting it`() {
+        val baseline = snapshot(expense(amount = 100L), serverTimestamp = 10L)
+        val local = baseline.copy(expenses = emptyList())
+        val remote = baseline.copy(expenses = emptyList())
+
+        val error = runCatching { SyncMerger.merge(local, baseline, remote) }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message?.contains("missing acknowledged records") == true)
+    }
+
+    @Test
+    fun `missing local acknowledged record fails instead of restoring a hard delete`() {
+        val baseline = snapshot(expense(amount = 100L), serverTimestamp = 10L)
+        val local = baseline.copy(expenses = emptyList())
+        val remote = baseline.copy()
+
+        val error = runCatching { SyncMerger.merge(local, baseline, remote) }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message?.contains("missing local acknowledged records") == true)
+    }
+
+    @Test
+    fun `duplicate record ids fail validation`() {
+        val baseline = snapshot(expense(amount = 100L), serverTimestamp = 10L)
+        val local = baseline.copy(expenses = baseline.expenses + baseline.expenses)
+
+        val error = runCatching { SyncMerger.merge(local, null, baseline) }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message?.contains("duplicate record ids") == true)
+    }
+
+    @Test
+    fun `local-only snapshot still rejects cross-household records`() {
+        val local = snapshot(expense(amount = 100L), serverTimestamp = 10L).copy(
+            expenses = listOf(expense(id = "expense-2", amount = 50L).copy(householdId = "household-2")),
+        )
+
+        val error = runCatching { SyncMerger.merge(local, null, null) }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message?.contains("another household") == true)
     }
 
     private fun snapshot(expense: Expense, serverTimestamp: Long): HouseholdSnapshot =

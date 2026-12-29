@@ -113,11 +113,20 @@ fun CelebrationBanner(
     visible: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val animationsEnabled = rememberAnimationsEnabled()
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn() + scaleIn(initialScale = 0.85f),
-        exit = fadeOut() + scaleOut(targetScale = 0.9f),
+        enter = fadeIn(animationSpec = HearthMotion.quickTween(animationsEnabled)) +
+            scaleIn(
+                initialScale = 0.85f,
+                animationSpec = HearthMotion.quickTween(animationsEnabled),
+            ),
+        exit = fadeOut(animationSpec = HearthMotion.quickTween(animationsEnabled)) +
+            scaleOut(
+                targetScale = 0.9f,
+                animationSpec = HearthMotion.quickTween(animationsEnabled),
+            ),
     ) {
         Card(
             colors = CardDefaults.cardColors(

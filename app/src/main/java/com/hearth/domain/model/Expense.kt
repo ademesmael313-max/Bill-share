@@ -31,17 +31,29 @@ data class Expense(
     val isDeleted: Boolean get() = deletedAt != null
     val money: Money get() = Money(amountMinor, currencyCode)
 
-    /** Exact stored shares, with a safe fallback for pre-Phase-3 rows. */
+    /**
+     * Exact stored shares. Only an empty list is a legacy equal-split row;
+     * malformed or overflowing shares are rejected rather than silently
+     * changing the financial meaning of an existing expense.
+     */
     fun exactShares(): List<SplitShare> {
-        if (splitMemberIds.isEmpty()) return emptyList()
-        if (splitAmountsMinor.size == splitMemberIds.size &&
-            splitAmountsMinor.isNotEmpty() &&
-            splitAmountsMinor.sum() == amountMinor
-        ) {
-            return splitMemberIds.mapIndexed { index, memberId ->
-                SplitShare(memberId, splitAmountsMinor[index])
-            }
+        require(amountMinor >= 0L) { "Expense amount cannot be negative" }
+        require(splitMemberIds.isNotEmpty()) { "Expense requires at least one participant" }
+        require(splitMemberIds.distinct().size == splitMemberIds.size) {
+            "Expense participants must be unique"
         }
-        return com.hearth.domain.logic.SplitCalculator.splitEqual(amountMinor, splitMemberIds)
+        if (splitAmountsMinor.isEmpty()) {
+            return com.hearth.domain.logic.SplitCalculator.splitEqual(amountMinor, splitMemberIds)
+        }
+        require(splitAmountsMinor.size == splitMemberIds.size) {
+            "Expense shares must match the participant count"
+        }
+        require(splitAmountsMinor.all { it >= 0L }) { "Expense shares cannot be negative" }
+        require(MoneyMath.sum(splitAmountsMinor) == amountMinor) {
+            "Expense shares must exactly equal the total"
+        }
+        return splitMemberIds.mapIndexed { index, memberId ->
+            SplitShare(memberId, splitAmountsMinor[index])
+        }
     }
 }

@@ -4,7 +4,6 @@ package com.hearth.feature.chores
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -73,8 +72,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hearth.R
+import com.hearth.core.design.HearthMotion
 import com.hearth.core.design.component.EmptyState
 import com.hearth.core.design.component.MemberAvatar
+import com.hearth.core.design.rememberAnimationsEnabled
 import com.hearth.core.design.theme.HearthTheme
 import com.hearth.domain.logic.ChoreCalendar
 import com.hearth.domain.model.Chore
@@ -201,7 +202,7 @@ fun ChoresContent(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(calendarDays) { day ->
+                items(calendarDays, key = { it }) { day ->
                     val date = ChoreCalendar.localDate(day)
                     val selected = ChoreCalendar.isSameDay(day, referenceDate)
                     FilterChip(
@@ -353,10 +354,11 @@ private fun ChoreCard(
     var historyOpen by remember { mutableStateOf(false) }
     var showCheck by remember { mutableStateOf(false) }
     val assignee = members.firstOrNull { it.id == chore.assignedMemberId }
+    val animationsEnabled = rememberAnimationsEnabled()
 
-    LaunchedEffect(showCheck) {
+    LaunchedEffect(showCheck, animationsEnabled) {
         if (showCheck) {
-            delay(550L)
+            delay(if (animationsEnabled) 550L else 0L)
             showCheck = false
         }
     }
@@ -366,8 +368,16 @@ private fun ChoreCard(
         modifier = Modifier.fillMaxWidth(),
         label = "choreCardRotation",
         transitionSpec = {
-            slideInHorizontally { it / 4 } + fadeIn() togetherWith
-                slideOutHorizontally { -it / 4 } + fadeOut()
+            slideInHorizontally(
+                animationSpec = HearthMotion.standardTween(animationsEnabled),
+            ) { it / 4 } + fadeIn(
+                animationSpec = HearthMotion.standardTween(animationsEnabled),
+            ) togetherWith
+                slideOutHorizontally(
+                    animationSpec = HearthMotion.standardTween(animationsEnabled),
+                ) { -it / 4 } + fadeOut(
+                    animationSpec = HearthMotion.standardTween(animationsEnabled),
+                )
         },
     ) {
         Card(
@@ -752,9 +762,10 @@ private fun SelfDrawingCheckmark(
     active: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val animationsEnabled = rememberAnimationsEnabled()
     val progress by animateFloatAsState(
         targetValue = if (active) 1f else 0f,
-        animationSpec = tween(durationMillis = 350),
+        animationSpec = HearthMotion.quickTween<Float>(animationsEnabled),
         label = "checkmarkProgress",
     )
     val checkColor = MaterialTheme.colorScheme.primary

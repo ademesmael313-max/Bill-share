@@ -351,7 +351,7 @@ private fun memberBalanceText(balance: Balance?, isArchived: Boolean): String {
     if (balance == null || balance.isSettled) {
         return stringResource(R.string.household_balance_settled)
     }
-    val amount = balance.money.abs().format()
+    val amount = balance.money.absoluteOrNull()?.format() ?: "Amount out of range"
     return if (balance.isOwed) {
         "$amount ${stringResource(R.string.household_balance_owed)}"
     } else {

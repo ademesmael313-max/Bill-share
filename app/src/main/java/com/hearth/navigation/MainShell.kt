@@ -3,6 +3,8 @@ package com.hearth.navigation
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -19,6 +21,8 @@ import androidx.compose.material.icons.outlined.TaskAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination
+import androidx.navigation.NavOptionsBuilder
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -60,11 +65,7 @@ private val Tabs = listOf(
     Tab(SettingsRoute, R.string.nav_settings, Icons.Filled.Settings, Icons.Outlined.Settings),
 )
 
-/**
- * Main shell: bottom navigation (Home, Bills, Balances, Chores, Settings) with
- * animated selected icons and smooth fade transitions between tabs.
- * Edge-to-edge: the Scaffold handles system-bar insets.
- */
+/** Adaptive shell: a rail on wide screens and a bottom bar on compact screens. */
 @Composable
 fun MainShell(
     onOpenHousehold: (String) -> Unit,
@@ -88,120 +89,181 @@ fun MainShell(
         else -> 0
     }
 
-    Scaffold(
-        bottomBar = {
-            NavigationBar {
-                Tabs.forEachIndexed { index, tab ->
-                    val selected = index == currentTabIndex
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = {
-                            if (!selected) {
-                                navController.navigate(tab.route) {
-                                    popUpTo(HomeRoute) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useNavigationRail = maxWidth >= 600.dp
+        fun selectTab(index: Int) {
+            if (index == currentTabIndex) return
+            val options: NavOptionsBuilder.() -> Unit = {
+                popUpTo(HomeRoute) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+            when (Tabs[index].route) {
+                HomeRoute -> navController.navigate(HomeRoute, options)
+                BillsRoute -> navController.navigate(BillsRoute, options)
+                BalancesRoute -> navController.navigate(BalancesRoute, options)
+                ChoresRoute -> navController.navigate(ChoresRoute, options)
+                SettingsRoute -> navController.navigate(SettingsRoute, options)
+                else -> error("Unknown navigation tab")
+            }
+        }
+        Scaffold(
+            navigationRail = {
+                if (useNavigationRail) {
+                    TabNavigation(
+                        currentTabIndex = currentTabIndex,
+                        animationsEnabled = animationsEnabled,
+                        vertical = true,
+                        onSelect = ::selectTab,
+                    )
+                }
+            },
+            bottomBar = {
+                if (!useNavigationRail) {
+                    TabNavigation(
+                        currentTabIndex = currentTabIndex,
+                        animationsEnabled = animationsEnabled,
+                        vertical = false,
+                        onSelect = ::selectTab,
+                    )
+                }
+            },
+        ) { padding ->
+            NavHost(
+                navController = navController,
+                startDestination = HomeRoute,
+                modifier = Modifier.padding(padding),
+                enterTransition = {
+                    fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled))
+                },
+                exitTransition = {
+                    fadeOut(animationSpec = HearthMotion.standardTween(animationsEnabled))
+                },
+                popEnterTransition = {
+                    fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled))
+                },
+                popExitTransition = {
+                    fadeOut(animationSpec = HearthMotion.standardTween(animationsEnabled))
+                },
+            ) {
+                composable<HomeRoute> {
+                    HomeScreen(
+                        onOpenSettings = {
+                            navController.navigate(SettingsRoute) {
+                                popUpTo(HomeRoute) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
                             }
                         },
-                        icon = {
-                            val scale by animateFloatAsState(
-                                targetValue = if (selected) 1.15f else 1f,
-                                animationSpec = HearthMotion.springOrSnap(
-                                    animationsEnabled = animationsEnabled,
-                                    spec = HearthMotion.QuickSpring,
-                                ),
-                                label = "tabIconScale",
-                            )
-                            Icon(
-                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                contentDescription = stringResource(tab.labelRes),
-                                modifier = Modifier.size((24f * scale).dp),
-                            )
+                        onOpenHousehold = onOpenHousehold,
+                        onAddExpense = {
+                            openBillsEditor = true
+                            navController.navigate(BillsRoute) {
+                                popUpTo(HomeRoute) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
                         },
-                        label = { Text(text = stringResource(tab.labelRes)) },
+                        onAddChore = {
+                            openChoreCreator = true
+                            navController.navigate(ChoresRoute) {
+                                popUpTo(HomeRoute) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                    )
+                }
+                composable<BillsRoute> {
+                    BillsScreen(
+                        initialEditorOpen = openBillsEditor,
+                        onEditorOpened = { openBillsEditor = false },
+                    )
+                }
+                composable<BalancesRoute> {
+                    BalancesScreen(
+                        onOpenBills = {
+                            navController.navigate(BillsRoute) {
+                                popUpTo(HomeRoute) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                    )
+                }
+                composable<ChoresRoute> {
+                    ChoresScreen(
+                        initialCreateOpen = openChoreCreator,
+                        onCreateOpened = { openChoreCreator = false },
+                    )
+                }
+                composable<SettingsRoute> {
+                    SettingsScreen(
+                        onBack = null,
+                        onOpenGallery = onOpenGallery,
+                        onOpenAuth = onOpenAuth,
+                        onOpenInvite = onOpenInvite,
+                        onOpenActivity = onOpenActivity,
                     )
                 }
             }
-        },
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = HomeRoute,
-            modifier = Modifier.padding(padding),
-            enterTransition = {
-                fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled))
-            },
-            exitTransition = {
-                fadeOut(animationSpec = HearthMotion.standardTween(animationsEnabled))
-            },
-            popEnterTransition = {
-                fadeIn(animationSpec = HearthMotion.standardTween(animationsEnabled))
-            },
-            popExitTransition = {
-                fadeOut(animationSpec = HearthMotion.standardTween(animationsEnabled))
-            },
-        ) {
-            composable<HomeRoute> {
-                HomeScreen(
-                    onOpenSettings = {
-                        navController.navigate(SettingsRoute) {
-                            popUpTo(HomeRoute) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+        }
+    }
+}
+
+@Composable
+private fun TabNavigation(
+    currentTabIndex: Int,
+    animationsEnabled: Boolean,
+    vertical: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    if (vertical) {
+        NavigationRail {
+            Tabs.forEachIndexed { index, tab ->
+                NavigationRailItem(
+                    selected = index == currentTabIndex,
+                    onClick = { onSelect(index) },
+                    icon = {
+                        TabIcon(tab = tab, selected = index == currentTabIndex, animationsEnabled = animationsEnabled)
                     },
-                    onOpenHousehold = onOpenHousehold,
-                    onAddExpense = {
-                        openBillsEditor = true
-                        navController.navigate(BillsRoute) {
-                            popUpTo(HomeRoute) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                    onAddChore = {
-                        openChoreCreator = true
-                        navController.navigate(ChoresRoute) {
-                            popUpTo(HomeRoute) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
+                    label = { Text(stringResource(tab.labelRes)) },
                 )
             }
-            composable<BillsRoute> {
-                BillsScreen(
-                    initialEditorOpen = openBillsEditor,
-                    onEditorOpened = { openBillsEditor = false },
-                )
-            }
-            composable<BalancesRoute> {
-                BalancesScreen(
-                    onOpenBills = {
-                        navController.navigate(BillsRoute) {
-                            popUpTo(HomeRoute) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
+        }
+    } else {
+        NavigationBar {
+            Tabs.forEachIndexed { index, tab ->
+                NavigationBarItem(
+                    selected = index == currentTabIndex,
+                    onClick = { onSelect(index) },
+                    icon = {
+                        TabIcon(tab = tab, selected = index == currentTabIndex, animationsEnabled = animationsEnabled)
                     },
-                )
-            }
-            composable<ChoresRoute> {
-                ChoresScreen(
-                    initialCreateOpen = openChoreCreator,
-                    onCreateOpened = { openChoreCreator = false },
-                )
-            }
-            composable<SettingsRoute> {
-                SettingsScreen(
-                    onBack = null,
-                    onOpenGallery = onOpenGallery,
-                    onOpenAuth = onOpenAuth,
-                    onOpenInvite = onOpenInvite,
-                    onOpenActivity = onOpenActivity,
+                    label = { Text(stringResource(tab.labelRes)) },
                 )
             }
         }
     }
+}
+
+@Composable
+private fun TabIcon(
+    tab: Tab,
+    selected: Boolean,
+    animationsEnabled: Boolean,
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.15f else 1f,
+        animationSpec = HearthMotion.springOrSnap(
+            animationsEnabled = animationsEnabled,
+            spec = HearthMotion.QuickSpring,
+        ),
+        label = "tabIconScale",
+    )
+    Icon(
+        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+        contentDescription = stringResource(tab.labelRes),
+        modifier = Modifier.size((24f * scale).dp),
+    )
 }

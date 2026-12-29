@@ -12,6 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -47,9 +49,14 @@ fun MemberAvatar(
             .ifBlank { "?" }
     }
     val avatarDescription = stringResource(R.string.a11y_member_avatar, name)
+    val fontScale = LocalDensity.current.fontScale
+    val adaptedSize = if (fontScale > 1f) size * fontScale else size
+    // Black and white have complementary contrast around this luminance;
+    // choose the higher-ratio option for arbitrary saved avatar colors.
+    val foreground = if (color.luminance() > 0.18f) Color.Black else Color.White
     Box(
         modifier = modifier
-            .size(size)
+            .size(adaptedSize)
             .clip(CircleShape)
             .background(color)
             .semantics { contentDescription = avatarDescription },
@@ -58,7 +65,7 @@ fun MemberAvatar(
         Text(
             text = initials,
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            color = Color.White,
+            color = foreground,
         )
     }
 }

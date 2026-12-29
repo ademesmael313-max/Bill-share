@@ -10,13 +10,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
@@ -25,15 +23,17 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.hearth.R
 import com.hearth.core.design.HearthMotion
 import com.hearth.core.design.component.AnimatedMoneyText
+import com.hearth.core.design.component.accessibleAction
 import com.hearth.core.design.rememberAnimationsEnabled
 import com.hearth.domain.model.Balance
 import com.hearth.domain.model.CurrencyCode
 import com.hearth.domain.model.Member
+import com.hearth.domain.model.Money
+import com.hearth.domain.model.format
 import kotlin.math.abs
 
 /** A compact signed bar chart; positive balances are creditors, negative debtors. */
@@ -58,11 +58,13 @@ fun BalanceChart(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(
                 text = stringResource(R.string.balances_chart_owes),
+                modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.error,
             )
             Text(
                 text = stringResource(R.string.balances_chart_owed),
+                modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.secondary,
             )
@@ -101,22 +103,32 @@ private fun BalanceChartRow(
     } else {
         MaterialTheme.colorScheme.surface
     }
-    Row(
+    val direction = when {
+        balance.isOwed -> stringResource(R.string.home_owed)
+        balance.isOwing -> stringResource(R.string.home_owes)
+        else -> stringResource(R.string.home_settled)
+    }
+    val balanceDescription = "$memberName: ${Money(balance.balanceMinor, currencyCode).format()}, $direction"
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .background(background)
             .clip(RoundedCornerShape(12.dp))
+            .accessibleAction(balanceDescription)
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 8.dp, vertical = 8.dp),
     ) {
+        // No fixed text widths: large font scales reflow instead of clipping.
         Text(
             text = memberName,
-            modifier = Modifier.width(72.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
+        )
+        AnimatedMoneyText(
+            amountMinor = balance.balanceMinor,
+            currencyCode = currencyCode,
+            modifier = Modifier.padding(top = 2.dp),
+            style = MaterialTheme.typography.titleSmall,
         )
         val barColor = if (balance.balanceMinor >= 0L) {
             MaterialTheme.colorScheme.secondary
@@ -126,7 +138,8 @@ private fun BalanceChartRow(
         val axisColor = MaterialTheme.colorScheme.outline
         Canvas(
             modifier = Modifier
-                .weight(1f)
+                .fillMaxWidth()
+                .padding(top = 4.dp)
                 .height(28.dp),
         ) {
             val centerX = size.width / 2f
@@ -160,11 +173,5 @@ private fun BalanceChartRow(
                 )
             }
         }
-        AnimatedMoneyText(
-            amountMinor = balance.balanceMinor,
-            currencyCode = currencyCode,
-            modifier = Modifier.width(92.dp),
-            style = MaterialTheme.typography.titleSmall,
-        )
     }
 }

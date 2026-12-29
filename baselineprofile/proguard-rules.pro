@@ -1,0 +1,4 @@
+-keep class androidx.benchmark.** { *; }
+-keep class androidx.test.** { *; }
+-keep class androidx.uiautomator.** { *; }
+-keepattributes *Annotation*

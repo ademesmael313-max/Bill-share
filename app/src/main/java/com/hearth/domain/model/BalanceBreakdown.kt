@@ -16,5 +16,10 @@ data class BalanceBreakdown(
     val currencyCode: CurrencyCode,
 ) {
     val balanceMinor: Long
-        get() = paidMinor - owedShareMinor + paymentsMadeMinor - paymentsReceivedMinor
+        get() = MoneyMath.balance(
+            paid = paidMinor,
+            owedShare = owedShareMinor,
+            paymentsMade = paymentsMadeMinor,
+            paymentsReceived = paymentsReceivedMinor,
+        )
 }

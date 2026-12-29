@@ -116,6 +116,37 @@ test('clients cannot forge activity actors or rewrite audit contents', async () 
   await assertFails(asMember().doc('activity/existing-event').update({ summary: 'Forged' }));
 });
 
+test('audit updates cannot change denormalized references', async () => {
+  const admin = testEnv.withSecurityRulesDisabled();
+  await admin.firestore().doc('choreCompletions/completion-1').set({
+    householdId,
+    choreId: 'chore-1',
+    memberId: 'member-record-1',
+    dataJson: '{}',
+  });
+  await admin.firestore().doc('activity/existing-event').set({
+    householdId,
+    actorUid: 'member-1',
+    actorMemberId: 'member-record-1',
+    action: 'UPDATED',
+    entityType: 'EXPENSE',
+    entityId: 'expense-1',
+    summary: 'Member updated Groceries',
+    createdAt: 1,
+    dataJson: '{}',
+  });
+
+  await assertFails(asMember().doc('choreCompletions/completion-1').update({
+    choreId: 'another-household-chore',
+  }));
+  await assertFails(asMember().doc('activity/existing-event').update({
+    actorMemberId: 'another-member',
+  }));
+  await assertSucceeds(asMember().doc('activity/existing-event').update({
+    serverUpdatedAt: 123,
+  }));
+});
+
 test('clients cannot write memberships or raw invites', async () => {
   await assertFails(asMember().doc(`householdMembers/${membershipId}`).update({ active: false }));
   await assertFails(asMember().collection('invites').doc('invite-1').set({ codeHash: 'raw' }));

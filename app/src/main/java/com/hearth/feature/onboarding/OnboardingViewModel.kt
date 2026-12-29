@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.hearth.core.common.Result
 import com.hearth.domain.model.CurrencyCode
 import com.hearth.domain.model.HouseholdType
+import com.hearth.domain.repository.AuthRepository
 import com.hearth.domain.repository.HouseholdRepository
 import com.hearth.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -12,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -20,6 +22,7 @@ import javax.inject.Inject
 class OnboardingViewModel @Inject constructor(
     private val householdRepository: HouseholdRepository,
     private val settingsRepository: SettingsRepository,
+    private val authRepository: AuthRepository,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(OnboardingUiState())
@@ -55,11 +58,13 @@ class OnboardingViewModel @Inject constructor(
         }
         _uiState.update { it.copy(isCreating = true, error = null, genericErrorMessage = null) }
         viewModelScope.launch {
+            val creatorAccountId = authRepository.observeAuth().first()?.uid
             val result = householdRepository.createHouseholdWithMember(
                 name = state.householdName,
                 type = state.selectedType,
                 currencyCode = state.selectedCurrency,
                 memberName = state.memberName,
+                creatorAccountId = creatorAccountId,
             )
             when (result) {
                 is Result.Failure -> _uiState.update {

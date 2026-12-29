@@ -5,6 +5,7 @@ const admin = require('firebase-admin');
 admin.initializeApp();
 const db = admin.firestore();
 const { FieldValue, Timestamp } = admin.firestore;
+const { recordData, accountRecordMatches } = require('./recordUtils');
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const INVITE_LINK = process.env.INVITE_LINK || 'https://hearth.app/invite';
@@ -64,6 +65,39 @@ function householdName(householdSnapshot) {
     }
   }
   return null;
+}
+
+/**
+ * Legacy rows did not always denormalize account identity onto the document.
+ * Firestore cannot query inside dataJson, so use bounded document-id pages and
+ * check both representations. Only matching rows are retained in memory.
+ */
+async function findAccountRecords(collection, field, uid) {
+  const matches = new Map();
+  let cursor = null;
+  while (true) {
+    let query = db.collection(collection).orderBy('__name__').limit(400);
+    if (cursor) query = query.startAfter(cursor);
+    const page = await query.get();
+    page.docs.forEach((document) => {
+      const data = document.data();
+      if (accountRecordMatches(data, field, uid)) {
+        matches.set(document.ref.path, document);
+      }
+    });
+    if (page.size < 400) return [...matches.values()];
+    cursor = page.docs[page.docs.length - 1];
+  }
+}
+
+/** Commit idempotent writes in bounded batches; a retry can safely resume. */
+async function commitOperations(operations) {
+  const chunkSize = 400;
+  for (let index = 0; index < operations.length; index += chunkSize) {
+    const batch = db.batch();
+    operations.slice(index, index + chunkSize).forEach((operation) => operation(batch));
+    await batch.commit();
+  }
 }
 
 function activityData(event) {
@@ -163,13 +197,18 @@ exports.redeemInvite = functions.https.onCall(async (data, context) => {
     }
 
     const placeholder = memberSnapshot.docs.find((document) => {
-      const member = document.data();
-      return !member.accountId && !member.deletedAt && !member.archivedAt
+      const data = document.data();
+      const member = recordData(data);
+      const accountId = data.accountId ?? member.accountId;
+      const deletedAt = data.deletedAt ?? member.deletedAt;
+      const archivedAt = data.archivedAt ?? member.archivedAt;
+      return !accountId && !deletedAt && !archivedAt
         && !claimedMemberIds.has(document.id);
     });
     const memberRef = placeholder ? placeholder.ref : db.collection('members').doc();
     const now = Date.now();
-    const oldMember = placeholder?.data() ?? {};
+    const placeholderData = placeholder?.data() ?? {};
+    const oldMember = { ...placeholderData, ...recordData(placeholderData) };
     const displayName = auth.token.name
       || auth.token.email?.split('@')[0]
       || 'Household member';
@@ -245,7 +284,7 @@ exports.leaveHousehold = functions.https.onCall(async (data, context) => {
     });
     if (memberRef && member?.exists && member.data().householdId === householdId) {
       const old = member.data();
-      const parsed = old.dataJson ? JSON.parse(old.dataJson) : old;
+      const parsed = recordData(old);
       const departedId = 'departed-' + crypto.createHash('sha256').update(auth.uid).digest('hex').slice(0, 16);
       const updated = {
         ...parsed,
@@ -278,69 +317,110 @@ exports.leaveHousehold = functions.https.onCall(async (data, context) => {
 exports.deleteAccount = functions.https.onCall(async (_data, context) => {
   const auth = requireAuth(context);
   const uid = auth.uid;
-  const memberships = await db.collection('householdMembers').where('uid', '==', uid).get();
+  const [memberships, linkedMembers, activity, ownedHouseholds, createdInvites, redeemedInvites] =
+    await Promise.all([
+      db.collection('householdMembers').where('uid', '==', uid).get(),
+      findAccountRecords('members', 'accountId', uid),
+      findAccountRecords('activity', 'actorUid', uid),
+      db.collection('households').where('createdByUid', '==', uid).get(),
+      db.collection('invites').where('createdByUid', '==', uid).get(),
+      db.collection('invites').where('redeemedByUid', '==', uid).get(),
+    ]);
 
-  for (const membership of memberships.docs) {
+  // Include legacy account-linked members even when their membership row is
+  // missing. Member updates are queued before membership deletion so a retry
+  // can always rediscover any row that has not yet been anonymized.
+  const memberRefs = new Map();
+  const membershipHouseholds = new Map();
+  memberships.docs.forEach((membership) => {
     const data = membership.data();
-    const householdId = data.householdId;
     const memberId = data.memberId;
-    const memberRef = memberId ? db.collection('members').doc(memberId) : null;
-    const member = memberRef ? await memberRef.get() : null;
-    const activity = await db.collection('activity').where('householdId', '==', householdId).get();
-    const batch = db.batch();
-    if (memberRef && member?.exists && member.data().householdId === householdId) {
-      const old = member.data();
-      const parsed = old.dataJson ? JSON.parse(old.dataJson) : old;
-      const updated = {
-        ...parsed,
-        name: 'Former member',
-        colorHex: null,
-        accountId: 'deleted-user',
-        archivedAt: parsed.archivedAt ?? Date.now(),
-        updatedAt: Date.now(),
-      };
-      batch.set(memberRef, {
-        name: 'Former member',
-        colorHex: null,
-        accountId: 'deleted-user',
-        archivedAt: updated.archivedAt,
-        updatedAt: updated.updatedAt,
-        dataJson: JSON.stringify(jsonMember({ ...updated, id: memberId, householdId })),
-        serverUpdatedAt: FieldValue.serverTimestamp(),
-      }, { merge: true });
+    if (memberId) {
+      memberRefs.set(memberId, db.collection('members').doc(memberId));
+      membershipHouseholds.set(memberId, data.householdId || '');
     }
-    activity.docs.forEach((document) => {
-      const old = document.data();
-      const parsed = old.dataJson ? JSON.parse(old.dataJson) : old;
-      if (old.actorUid !== uid && parsed.actorUid !== uid) return;
-      const summary = `Former member ${String(old.action || 'updated').toLowerCase()} ${String(old.entityType || 'record').toLowerCase()}`;
-      batch.set(document.ref, {
-        actorUid: 'deleted-user',
-        actorMemberId: memberId,
-        summary,
-        dataJson: JSON.stringify({ ...parsed, actorUid: 'deleted-user', actorMemberId: memberId, summary }),
-        serverUpdatedAt: FieldValue.serverTimestamp(),
-      }, { merge: true });
-    });
-    batch.delete(membership.ref);
-    await batch.commit();
+  });
+  linkedMembers.forEach((document) => {
+    memberRefs.set(document.id, document.ref);
+    membershipHouseholds.delete(document.id);
+  });
+  const operations = [];
+  for (const [memberId, memberRef] of memberRefs) {
+    const member = await memberRef.get();
+    if (!member.exists) continue;
+    const old = member.data();
+    const parsed = recordData(old);
+    const expectedHouseholdId = membershipHouseholds.get(memberId);
+    const memberHouseholdId = old.householdId || parsed.householdId;
+    // A malformed membership must never anonymize a member from another
+    // household. Directly linked legacy members have no membership constraint.
+    if (expectedHouseholdId !== undefined && memberHouseholdId !== expectedHouseholdId) continue;
+    const now = Date.now();
+    const updated = {
+      ...parsed,
+      id: memberId,
+      householdId: old.householdId || parsed.householdId,
+      name: 'Former member',
+      colorHex: null,
+      accountId: 'deleted-user',
+      archivedAt: parsed.archivedAt ?? now,
+      updatedAt: now,
+    };
+    operations.push((batch) => batch.set(memberRef, {
+      name: 'Former member',
+      colorHex: null,
+      accountId: 'deleted-user',
+      archivedAt: updated.archivedAt,
+      updatedAt: updated.updatedAt,
+      dataJson: JSON.stringify(jsonMember(updated)),
+      serverUpdatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true }));
   }
 
-  const ownedHouseholds = await db.collection('households').where('createdByUid', '==', uid).get();
-  const createdInvites = await db.collection('invites').where('createdByUid', '==', uid).get();
-  const redeemedInvites = await db.collection('invites').where('redeemedByUid', '==', uid).get();
-  const cleanup = db.batch();
+  activity.forEach((document) => {
+    const old = document.data();
+    const parsed = recordData(old);
+    if (!accountRecordMatches(old, 'actorUid', uid)) return;
+    const action = old.action ?? parsed.action;
+    const entityType = old.entityType ?? parsed.entityType;
+    const summary = `Former member ${String(action || 'updated').toLowerCase()} ${String(entityType || 'record').toLowerCase()}`;
+    operations.push((batch) => batch.set(document.ref, {
+      actorUid: 'deleted-user',
+      actorMemberId: '',
+      summary,
+      dataJson: JSON.stringify({
+        ...parsed,
+        action,
+        entityType,
+        actorUid: 'deleted-user',
+        actorMemberId: '',
+        summary,
+      }),
+      serverUpdatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true }));
+  });
+
+  memberships.docs.forEach((document) => {
+    operations.push((batch) => batch.delete(document.ref));
+  });
+  ownedHouseholds.docs.forEach((document) => {
+    operations.push((batch) => batch.update(document.ref, {
+      createdByUid: 'deleted-user',
+      serverUpdatedAt: FieldValue.serverTimestamp(),
+    }));
+  });
   const invitesToDelete = new Map();
   [...createdInvites.docs, ...redeemedInvites.docs].forEach((document) => {
     invitesToDelete.set(document.ref.path, document);
   });
-  ownedHouseholds.docs.forEach((document) => cleanup.update(document.ref, {
-    createdByUid: 'deleted-user',
-    serverUpdatedAt: FieldValue.serverTimestamp(),
-  }));
-  invitesToDelete.forEach((document) => cleanup.delete(document.ref));
-  cleanup.delete(db.collection('users').doc(uid));
-  await cleanup.commit();
+  invitesToDelete.forEach((document) => {
+    operations.push((batch) => batch.delete(document.ref));
+  });
+  operations.push((batch) => batch.delete(db.collection('users').doc(uid)));
+
+  await commitOperations(operations);
+  // Auth deletion is last: a failed Firestore step remains retryable with the
+  // same signed-in user instead of leaving a partially cleaned active account.
   await admin.auth().deleteUser(uid);
   return { success: true, membershipsRemoved: memberships.size, householdsDeleted: 0 };
 });

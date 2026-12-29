@@ -5,7 +5,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
@@ -49,7 +49,8 @@ fun SuccessMorphButton(
             onClick = { if (!creating && !success) onClick() },
             modifier = Modifier
                 .width(buttonWidth)
-                .height(56.dp),
+                .minimumTouchTarget()
+                .heightIn(min = 56.dp),
             enabled = !creating,
             shape = MaterialTheme.shapes.medium,
             contentPadding = if (success) PaddingValues(0.dp) else ButtonDefaults.ContentPadding,

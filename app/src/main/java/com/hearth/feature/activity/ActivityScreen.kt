@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -33,8 +34,7 @@ fun ActivityScreen(
             Text("No activity yet. Changes made by household members will appear here.")
         } else {
             androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(events.size) { index ->
-                    val event = events[index]
+                items(events, key = { it.id }) { event ->
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(event.summary, style = MaterialTheme.typography.bodyLarge)
                         Text(

@@ -24,8 +24,8 @@ fun PrimaryButton(
     Button(
         onClick = onClick,
         modifier = modifier
-            .heightIn(min = 52.dp)
-            .height(52.dp),
+            .minimumTouchTarget()
+            .heightIn(min = 52.dp),
         enabled = enabled,
         shape = MaterialTheme.shapes.large,
         contentPadding = ButtonDefaults.ContentPadding.copy(
