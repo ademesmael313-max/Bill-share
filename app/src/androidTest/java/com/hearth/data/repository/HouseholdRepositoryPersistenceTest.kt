@@ -153,6 +153,23 @@ class HouseholdRepositoryPersistenceTest {
                     )
                     assertTrue(repository.addExpense(expense) is Result.Success<*>)
 
+                    // Room emission must recalculate balances without a manual refresh.
+                    val editedExpense = expense.copy(
+                        amountMinor = 120L,
+                        splitAmountsMinor = listOf(60L, 60L),
+                        updatedAt = 1L,
+                    )
+                    assertTrue(repository.updateExpense(editedExpense) is Result.Success<*>)
+                    val editedBalances = repository.observeBalances(household.id).first()
+                        .associateBy { it.memberId }
+                    assertEquals(60L, editedBalances.getValue(first.id).balanceMinor)
+                    assertEquals(-60L, editedBalances.getValue(second.id).balanceMinor)
+                    assertTrue(repository.updateExpense(expense.copy(updatedAt = 2L)) is Result.Success<*>)
+                    val restoredBalances = repository.observeBalances(household.id).first()
+                        .associateBy { it.memberId }
+                    assertEquals(50L, restoredBalances.getValue(first.id).balanceMinor)
+                    assertEquals(-50L, restoredBalances.getValue(second.id).balanceMinor)
+
                     val blocked = repository.removeMember(second.id)
                     assertTrue(blocked is Result.Failure)
                     assertTrue((blocked as Result.Failure).cause is MemberBalanceNotZeroException)
@@ -171,6 +188,20 @@ class HouseholdRepositoryPersistenceTest {
                     assertTrue(repository.addSettlement(settlement) is Result.Success<*>)
                     assertTrue(repository.removeMember(second.id) is Result.Success<*>)
                     assertEquals(1, repository.observeAllMembers(household.id).first().size)
+
+                    val reversed = repository.reverseSettlement(
+                        "settlement-1",
+                        "Entered in error",
+                    )
+                    assertTrue(reversed is Result.Success<*>)
+                    val history = repository.observeSettlements(household.id).first()
+                    assertEquals(1, history.size)
+                    assertTrue(history.single().isReversed)
+                    assertEquals("Entered in error", history.single().reversalReason)
+                    val balancesAfterReversal = repository.observeBalances(household.id).first()
+                    assertEquals(50L, balancesAfterReversal.first { it.memberId == first.id }.balanceMinor)
+                    assertEquals(-50L, balancesAfterReversal.first { it.memberId == second.id }.balanceMinor)
+                    assertEquals(0L, balancesAfterReversal.sumOf { it.balanceMinor })
                 } finally {
                     database.close()
                 }

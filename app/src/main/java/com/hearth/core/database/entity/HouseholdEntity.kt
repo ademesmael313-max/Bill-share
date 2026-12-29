@@ -1,5 +1,6 @@
 package com.hearth.core.database.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 
@@ -13,5 +14,6 @@ data class HouseholdEntity(
     val updatedAt: Long,
     val deletedAt: Long? = null,
     /** ROOMMATES or FAMILY; the migration default preserves existing households. */
+    @ColumnInfo(defaultValue = "'ROOMMATES'")
     val householdType: String = "ROOMMATES",
 )

@@ -8,6 +8,7 @@ import androidx.room.Room
 import com.hearth.core.database.HearthDatabase
 import com.hearth.core.database.migrations.MIGRATION_1_2
 import com.hearth.core.database.migrations.MIGRATION_2_3
+import com.hearth.core.database.migrations.MIGRATION_3_4
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -28,7 +29,7 @@ object DatabaseModule {
             HearthDatabase::class.java,
             HearthDatabase.DATABASE_NAME,
         )
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
 
     @Provides

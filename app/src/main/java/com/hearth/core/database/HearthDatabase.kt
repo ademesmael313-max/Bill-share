@@ -29,7 +29,7 @@ import com.hearth.core.database.entity.SettlementEntity
         ChoreEntity::class,
         RecurringBillEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
