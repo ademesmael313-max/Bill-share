@@ -8,6 +8,7 @@ import com.hearth.domain.model.Expense
 import com.hearth.domain.model.Household
 import com.hearth.domain.model.HouseholdType
 import com.hearth.domain.model.Member
+import com.hearth.domain.model.RecurringBill
 import com.hearth.domain.model.Settlement
 import kotlinx.coroutines.flow.Flow
 
@@ -26,6 +27,8 @@ interface HouseholdRepository {
     fun observeAllMembers(householdId: String): Flow<List<Member>>
 
     fun observeExpenses(householdId: String): Flow<List<Expense>>
+
+    fun observeRecurringBills(householdId: String): Flow<List<RecurringBill>>
 
     fun observeSettlements(householdId: String): Flow<List<Settlement>>
 
@@ -75,6 +78,21 @@ interface HouseholdRepository {
     suspend fun removeMember(memberId: String): Result<Unit>
 
     suspend fun addExpense(expense: Expense): Result<Expense>
+
+    suspend fun updateExpense(expense: Expense): Result<Expense>
+
+    /** Soft delete keeps the row available for Undo and historical recovery. */
+    suspend fun deleteExpense(expenseId: String): Result<Unit>
+
+    suspend fun restoreExpense(expenseId: String): Result<Unit>
+
+    suspend fun createRecurringBill(bill: RecurringBill): Result<RecurringBill>
+
+    /** Generates every due occurrence through [nowEpochMillis], at most once. */
+    suspend fun syncRecurringBills(
+        householdId: String,
+        nowEpochMillis: Long,
+    ): Result<Unit>
 
     suspend fun addSettlement(settlement: Settlement): Result<Settlement>
 

@@ -6,7 +6,11 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "expenses",
-    indices = [Index("householdId"), Index("paidByMemberId")],
+    indices = [
+        Index("householdId"),
+        Index("paidByMemberId"),
+        Index(value = ["recurrenceKey"], unique = true),
+    ],
 )
 data class ExpenseEntity(
     @PrimaryKey val id: String,
@@ -18,9 +22,14 @@ data class ExpenseEntity(
     val paidByMemberId: String,
     /** Comma-separated member ids (see Converters). */
     val splitMemberIdsCsv: String,
+    /** Parallel to splitMemberIdsCsv; empty for legacy equal-split rows. */
+    val splitAmountsMinorCsv: String = "",
+    val splitMode: String = "EQUAL",
     val category: String? = null,
+    val note: String? = null,
     val dateEpochMillis: Long,
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long? = null,
+    val recurrenceKey: String? = null,
 )

@@ -7,11 +7,13 @@ import com.hearth.core.database.dao.ChoreDao
 import com.hearth.core.database.dao.ExpenseDao
 import com.hearth.core.database.dao.HouseholdDao
 import com.hearth.core.database.dao.MemberDao
+import com.hearth.core.database.dao.RecurringBillDao
 import com.hearth.core.database.dao.SettlementDao
 import com.hearth.core.database.entity.ChoreEntity
 import com.hearth.core.database.entity.ExpenseEntity
 import com.hearth.core.database.entity.HouseholdEntity
 import com.hearth.core.database.entity.MemberEntity
+import com.hearth.core.database.entity.RecurringBillEntity
 import com.hearth.core.database.entity.SettlementEntity
 
 /**
@@ -25,8 +27,9 @@ import com.hearth.core.database.entity.SettlementEntity
         ExpenseEntity::class,
         SettlementEntity::class,
         ChoreEntity::class,
+        RecurringBillEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -35,6 +38,7 @@ abstract class HearthDatabase : RoomDatabase() {
     abstract fun householdDao(): HouseholdDao
     abstract fun memberDao(): MemberDao
     abstract fun expenseDao(): ExpenseDao
+    abstract fun recurringBillDao(): RecurringBillDao
     abstract fun settlementDao(): SettlementDao
     abstract fun choreDao(): ChoreDao
 

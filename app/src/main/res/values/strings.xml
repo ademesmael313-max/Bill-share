@@ -109,13 +109,52 @@
     <string name="common_retry">Retry</string>
     <string name="common_empty">Nothing here yet</string>
 
-    <!-- Bills / Chores (Phase 1 placeholders) -->
+    <!-- Chores (Phase 1 placeholder) -->
     <string name="bills_title">Bills</string>
-    <string name="bills_empty_title">No bills yet</string>
-    <string name="bills_empty_subtitle">Shared expenses will appear here. Expense creation arrives in a later phase.</string>
     <string name="chores_title">Chores</string>
     <string name="chores_empty_title">No chores yet</string>
     <string name="chores_empty_subtitle">Recurring chores with rotation will appear here. Chore management arrives in a later phase.</string>
+
+    <!-- Bills: expenses, splitting, details, and recurring bills -->
+    <string name="bills_add_expense">Add expense</string>
+    <string name="bills_edit_expense">Edit expense</string>
+    <string name="bills_details_title">Expense details</string>
+    <string name="bills_delete">Delete</string>
+    <string name="bills_undo">Undo</string>
+    <string name="bills_loading">Loading your bills…</string>
+    <string name="bills_empty_title">No bills yet</string>
+    <string name="bills_empty_subtitle">Add a shared expense to see who owes what.</string>
+    <string name="bills_search_label">Search bills</string>
+    <string name="bills_all_categories">All</string>
+    <string name="bills_amount_label">Amount</string>
+    <string name="bills_amount_short">Amount</string>
+    <string name="bills_title_label">Title</string>
+    <string name="bills_category_label">Category</string>
+    <string name="bills_payer_label">Paid by</string>
+    <string name="bills_date_label">Date (YYYY-MM-DD)</string>
+    <string name="bills_note_label">Note (optional)</string>
+    <string name="bills_participants_label">Split between</string>
+    <string name="bills_split_mode_label">Split mode</string>
+    <string name="bills_split_title">Per-person shares</string>
+    <string name="bills_split_mismatch">Shares must exactly match the total before saving.</string>
+    <string name="bills_shares_short">Shares</string>
+    <string name="bills_repeat_label">Repeat this bill</string>
+    <string name="bills_custom_interval_label">Repeat every N days</string>
+    <string name="bills_recurring">Recurring</string>
+    <string name="bills_backspace">Delete digit</string>
+    <string name="category_rent">Rent</string>
+    <string name="category_utilities">Utilities</string>
+    <string name="category_groceries">Groceries</string>
+    <string name="category_internet">Internet</string>
+    <string name="category_other">Other</string>
+    <string name="split_equal">Equal</string>
+    <string name="split_exact">Exact</string>
+    <string name="split_percentage">%</string>
+    <string name="split_shares">Shares</string>
+    <string name="recurrence_weekly">Weekly</string>
+    <string name="recurrence_monthly">Monthly</string>
+    <string name="recurrence_custom">Custom</string>
+    <string name="common_saving">Saving…</string>
 
     <!-- Component gallery (debug only) -->
     <string name="gallery_title">Component gallery</string>

@@ -10,8 +10,11 @@ import com.hearth.core.database.entity.ChoreEntity
 import com.hearth.core.database.entity.ExpenseEntity
 import com.hearth.core.database.entity.HouseholdEntity
 import com.hearth.core.database.entity.MemberEntity
+import com.hearth.core.database.entity.RecurringBillEntity
 import com.hearth.core.database.entity.SettlementEntity
 import com.hearth.domain.logic.BalanceCalculator
+import com.hearth.domain.logic.RecurrenceCalculator
+import com.hearth.domain.logic.SplitCalculator
 import com.hearth.domain.model.Balance
 import com.hearth.domain.model.Chore
 import com.hearth.domain.model.CurrencyCode
@@ -21,6 +24,9 @@ import com.hearth.domain.model.HouseholdType
 import com.hearth.domain.model.Member
 import com.hearth.domain.model.MemberBalanceNotZeroException
 import com.hearth.domain.model.MemberColors
+import com.hearth.domain.model.RecurrenceFrequency
+import com.hearth.domain.model.RecurringBill
+import com.hearth.domain.model.SplitMode
 import com.hearth.domain.model.Settlement
 import com.hearth.domain.repository.HouseholdRepository
 import kotlinx.coroutines.CancellationException
@@ -56,6 +62,11 @@ class HouseholdRepositoryImpl @Inject constructor(
 
     override fun observeExpenses(householdId: String): Flow<List<Expense>> =
         database.expenseDao().observeByHousehold(householdId)
+            .map { entities -> entities.map { it.toDomain() } }
+            .flowOn(ioDispatcher)
+
+    override fun observeRecurringBills(householdId: String): Flow<List<RecurringBill>> =
+        database.recurringBillDao().observeActiveByHousehold(householdId)
             .map { entities -> entities.map { it.toDomain() } }
             .flowOn(ioDispatcher)
 
@@ -197,9 +208,94 @@ class HouseholdRepositoryImpl @Inject constructor(
 
     override suspend fun addExpense(expense: Expense): Result<Expense> =
         runCatchingResult {
-            database.expenseDao().insert(expense.toEntity())
-            expense
+            val normalized = expense.normalizedForStorage()
+            database.expenseDao().insert(normalized.toEntity())
+            normalized
         }
+
+    override suspend fun updateExpense(expense: Expense): Result<Expense> =
+        runCatchingResult {
+            database.expenseDao().getById(expense.id)
+                ?: error("Expense not found: ${expense.id}")
+            val normalized = expense.normalizedForStorage().copy(updatedAt = nowMillis())
+            database.expenseDao().update(normalized.toEntity())
+            normalized
+        }
+
+    override suspend fun deleteExpense(expenseId: String): Result<Unit> =
+        runCatchingResult {
+            database.expenseDao().getById(expenseId)
+                ?: error("Expense not found: $expenseId")
+            val now = nowMillis()
+            database.expenseDao().softDelete(expenseId, deletedAt = now, updatedAt = now)
+            Unit
+        }
+
+    override suspend fun restoreExpense(expenseId: String): Result<Unit> =
+        runCatchingResult {
+            database.expenseDao().getById(expenseId)
+                ?: error("Expense not found: $expenseId")
+            database.expenseDao().restore(expenseId, updatedAt = nowMillis())
+            Unit
+        }
+
+    override suspend fun createRecurringBill(bill: RecurringBill): Result<RecurringBill> =
+        runCatchingResult {
+            val normalized = bill.normalizedForStorage()
+            database.recurringBillDao().insert(normalized.toEntity())
+            normalized
+        }
+
+    override suspend fun syncRecurringBills(
+        householdId: String,
+        nowEpochMillis: Long,
+    ): Result<Unit> = runCatchingResult {
+        database.withTransaction {
+            val today = RecurrenceCalculator.fromEpochMillis(nowEpochMillis)
+            val bills = database.recurringBillDao().getActiveByHousehold(householdId)
+            bills.forEach { entity ->
+                val bill = entity.toDomain().normalizedForStorage()
+                var nextDueAt = bill.nextDueAt
+                var guard = 0
+                while (RecurrenceCalculator.fromEpochMillis(nextDueAt) <= today) {
+                    val occurrenceDate = RecurrenceCalculator.fromEpochMillis(nextDueAt)
+                    val recurrenceKey = RecurrenceCalculator.recurrenceKey(bill.id, nextDueAt)
+                    val expense = Expense(
+                        id = newId(),
+                        householdId = bill.householdId,
+                        title = bill.title,
+                        amountMinor = bill.amountMinor,
+                        currencyCode = bill.currencyCode,
+                        paidByMemberId = bill.paidByMemberId,
+                        splitMemberIds = bill.splitMemberIds,
+                        splitAmountsMinor = bill.splitAmountsMinor,
+                        splitMode = bill.splitMode,
+                        category = bill.category,
+                        note = bill.note,
+                        dateEpochMillis = RecurrenceCalculator.toEpochMillis(occurrenceDate),
+                        createdAt = nowEpochMillis,
+                        updatedAt = nowEpochMillis,
+                        recurrenceKey = recurrenceKey,
+                    )
+                    database.expenseDao().insertIgnore(expense.toEntity())
+                    nextDueAt = RecurrenceCalculator.nextOccurrence(
+                        startDateEpochMillis = bill.startDateEpochMillis,
+                        previousOccurrenceEpochMillis = nextDueAt,
+                        frequency = bill.frequency,
+                        customIntervalDays = bill.customIntervalDays,
+                    )
+                    guard += 1
+                    require(guard <= 10_000) { "Recurring bill generated too many occurrences" }
+                }
+                if (nextDueAt != bill.nextDueAt) {
+                    database.recurringBillDao().update(
+                        entity.copy(nextDueAt = nextDueAt, updatedAt = nowEpochMillis),
+                    )
+                }
+            }
+        }
+        Unit
+    }
 
     override suspend fun addSettlement(settlement: Settlement): Result<Settlement> =
         runCatchingResult {
@@ -270,6 +366,50 @@ class HouseholdRepositoryImpl @Inject constructor(
         }
     }
 
+    private fun Expense.normalizedForStorage(): Expense {
+        require(amountMinor >= 0L) { "Expense amount cannot be negative" }
+        require(title.isNotBlank()) { "Expense title cannot be blank" }
+        require(splitMemberIds.isNotEmpty()) { "Select at least one participant" }
+        require(splitMemberIds.distinct().size == splitMemberIds.size) {
+            "Participant ids must be unique"
+        }
+        val normalizedShares = when {
+            splitAmountsMinor.size == splitMemberIds.size &&
+                splitAmountsMinor.isNotEmpty() && splitAmountsMinor.sum() == amountMinor ->
+                splitAmountsMinor
+            splitMode == SplitMode.EQUAL && splitAmountsMinor.isEmpty() ->
+                SplitCalculator.splitEqual(amountMinor, splitMemberIds).map { it.amountMinor }
+            else -> error("Expense shares must exactly equal the total")
+        }
+        require(normalizedShares.all { it >= 0L }) { "Expense shares cannot be negative" }
+        return copy(splitAmountsMinor = normalizedShares)
+    }
+
+    private fun RecurringBill.normalizedForStorage(): RecurringBill {
+        require(amountMinor >= 0L) { "Bill amount cannot be negative" }
+        require(title.isNotBlank()) { "Bill title cannot be blank" }
+        require(splitMemberIds.isNotEmpty()) { "Select at least one participant" }
+        require(splitMemberIds.distinct().size == splitMemberIds.size) {
+            "Participant ids must be unique"
+        }
+        require(frequency != RecurrenceFrequency.CUSTOM ||
+            (customIntervalDays != null && customIntervalDays > 0)
+        ) { "Custom recurrence requires a positive interval" }
+        require(nextDueAt >= startDateEpochMillis) {
+            "Next due date cannot be before the first occurrence"
+        }
+        val normalizedShares = when {
+            splitAmountsMinor.size == splitMemberIds.size &&
+                splitAmountsMinor.isNotEmpty() && splitAmountsMinor.sum() == amountMinor ->
+                splitAmountsMinor
+            splitMode == SplitMode.EQUAL && splitAmountsMinor.isEmpty() ->
+                SplitCalculator.splitEqual(amountMinor, splitMemberIds).map { it.amountMinor }
+            else -> error("Bill shares must exactly equal the total")
+        }
+        require(normalizedShares.all { it >= 0L }) { "Bill shares cannot be negative" }
+        return copy(splitAmountsMinor = normalizedShares)
+    }
+
     private fun requireName(value: String, label: String): String {
         val trimmed = value.trim()
         require(trimmed.isNotBlank()) { "$label cannot be blank" }
@@ -330,11 +470,15 @@ class HouseholdRepositoryImpl @Inject constructor(
         currencyCode = CurrencyCode.fromCode(currencyCode),
         paidByMemberId = paidByMemberId,
         splitMemberIds = splitMemberIdsCsv.csvToList(),
+        splitAmountsMinor = splitAmountsMinorCsv.csvLongToList(),
+        splitMode = SplitMode.fromCode(splitMode),
         category = category,
+        note = note,
         dateEpochMillis = dateEpochMillis,
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        recurrenceKey = recurrenceKey,
     )
 
     private fun Expense.toEntity() = ExpenseEntity(
@@ -345,8 +489,54 @@ class HouseholdRepositoryImpl @Inject constructor(
         currencyCode = currencyCode.code,
         paidByMemberId = paidByMemberId,
         splitMemberIdsCsv = splitMemberIds.joinToString(","),
+        splitAmountsMinorCsv = splitAmountsMinor.joinToString(","),
+        splitMode = splitMode.name,
         category = category,
+        note = note,
         dateEpochMillis = dateEpochMillis,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        deletedAt = deletedAt,
+        recurrenceKey = recurrenceKey,
+    )
+
+    private fun RecurringBillEntity.toDomain() = RecurringBill(
+        id = id,
+        householdId = householdId,
+        title = title,
+        amountMinor = amountMinor,
+        currencyCode = CurrencyCode.fromCode(currencyCode),
+        paidByMemberId = paidByMemberId,
+        splitMemberIds = splitMemberIdsCsv.csvToList(),
+        splitAmountsMinor = splitAmountsMinorCsv.csvLongToList(),
+        splitMode = SplitMode.fromCode(splitMode),
+        category = category,
+        note = note,
+        startDateEpochMillis = startDateEpochMillis,
+        frequency = RecurrenceFrequency.fromCode(frequency),
+        customIntervalDays = customIntervalDays,
+        nextDueAt = nextDueAt,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        deletedAt = deletedAt,
+    )
+
+    private fun RecurringBill.toEntity() = RecurringBillEntity(
+        id = id,
+        householdId = householdId,
+        title = title,
+        amountMinor = amountMinor,
+        currencyCode = currencyCode.code,
+        paidByMemberId = paidByMemberId,
+        splitMemberIdsCsv = splitMemberIds.joinToString(","),
+        splitAmountsMinorCsv = splitAmountsMinor.joinToString(","),
+        splitMode = splitMode.name,
+        category = category,
+        note = note,
+        startDateEpochMillis = startDateEpochMillis,
+        frequency = frequency.name,
+        customIntervalDays = customIntervalDays,
+        nextDueAt = nextDueAt,
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
@@ -406,6 +596,9 @@ class HouseholdRepositoryImpl @Inject constructor(
 
     private fun String.csvToList(): List<String> =
         if (isBlank()) emptyList() else split(",").filter { it.isNotBlank() }
+
+    private fun String.csvLongToList(): List<Long> =
+        if (isBlank()) emptyList() else split(",").filter { it.isNotBlank() }.map { it.toLong() }
 
     private suspend fun <T> runCatchingResult(block: suspend () -> T): Result<T> =
         try {
