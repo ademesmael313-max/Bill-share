@@ -17,7 +17,8 @@ android {
     targetProjectPath = ":app"
 
     buildTypes {
-        getByName("release") {
+        // Test modules do not inherit the app's build types; declare this one explicitly.
+        create("release") {
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
