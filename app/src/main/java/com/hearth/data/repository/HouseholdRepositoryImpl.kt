@@ -6,17 +6,22 @@ import com.hearth.core.common.Result
 import com.hearth.core.common.newId
 import com.hearth.core.common.nowMillis
 import com.hearth.core.database.HearthDatabase
+import com.hearth.core.database.entity.ChoreCompletionEntity
 import com.hearth.core.database.entity.ChoreEntity
+import com.hearth.core.database.entity.MemberAwayEntity
 import com.hearth.core.database.entity.ExpenseEntity
 import com.hearth.core.database.entity.HouseholdEntity
 import com.hearth.core.database.entity.MemberEntity
 import com.hearth.core.database.entity.RecurringBillEntity
 import com.hearth.core.database.entity.SettlementEntity
 import com.hearth.domain.logic.BalanceCalculator
+import com.hearth.domain.logic.ChoreRotation
 import com.hearth.domain.logic.RecurrenceCalculator
 import com.hearth.domain.logic.SplitCalculator
 import com.hearth.domain.model.Balance
 import com.hearth.domain.model.Chore
+import com.hearth.domain.model.ChoreCompletionType
+import com.hearth.domain.model.MemberAway
 import com.hearth.domain.model.CurrencyCode
 import com.hearth.domain.model.Expense
 import com.hearth.domain.model.Household
@@ -82,6 +87,16 @@ class HouseholdRepositoryImpl @Inject constructor(
 
     override fun observeChores(householdId: String): Flow<List<Chore>> =
         database.choreDao().observeByHousehold(householdId)
+            .map { entities -> entities.map { it.toDomain() } }
+            .flowOn(ioDispatcher)
+
+    override fun observeChoreCompletions(householdId: String): Flow<List<com.hearth.domain.model.ChoreCompletion>> =
+        database.choreCompletionDao().observeByHousehold(householdId)
+            .map { entities -> entities.map { it.toDomain() } }
+            .flowOn(ioDispatcher)
+
+    override fun observeAwayPeriods(householdId: String): Flow<List<MemberAway>> =
+        database.awayPeriodDao().observeByHousehold(householdId)
             .map { entities -> entities.map { it.toDomain() } }
             .flowOn(ioDispatcher)
 
@@ -341,9 +356,164 @@ class HouseholdRepositoryImpl @Inject constructor(
 
     override suspend fun addChore(chore: Chore): Result<Chore> =
         runCatchingResult {
-            database.choreDao().insert(chore.toEntity())
-            chore
+            require(chore.title.isNotBlank()) { "Chore name cannot be blank" }
+            require(chore.icon.isNotBlank()) { "Chore icon cannot be blank" }
+            require(chore.frequencyDays >= 1) { "Chore frequency must be at least one day" }
+            require(chore.effortPoints in 1..3) { "Effort points must be between 1 and 3" }
+            val order = chore.effectiveRotationOrder
+            require(order.isNotEmpty()) { "Add at least one participant" }
+            val start = chore.startDateEpochMillis.takeIf { it > 0L }
+                ?: chore.nextDueAt
+                ?: chore.createdAt
+            val normalized = chore.copy(
+                title = chore.title.trim(),
+                assignedMemberId = chore.assignedMemberId.ifBlank { order.first() },
+                rotationOrder = order,
+                participants = chore.participants.ifEmpty { order },
+                startDateEpochMillis = start,
+                nextDueAt = chore.nextDueAt ?: start,
+            )
+            database.choreDao().insert(normalized.toEntity())
+            normalized
         }
+
+    override suspend fun choreSnapshot(choreId: String): Chore? =
+        database.choreDao().getById(choreId)?.toDomain()
+
+    override suspend fun householdAwaySnapshot(householdId: String): List<MemberAway> =
+        database.awayPeriodDao().getByHousehold(householdId).map { it.toDomain() }
+
+    override suspend fun markChoreDone(
+        choreId: String,
+        performedByMemberId: String,
+        atEpochMillis: Long,
+    ): Result<Chore> = runCatchingResult {
+        require(performedByMemberId.isNotBlank()) { "Performer cannot be blank" }
+        database.withTransaction {
+            val entity = database.choreDao().getById(choreId)
+                ?: error("Chore not found: $choreId")
+            require(entity.deletedAt == null) { "Chore has been removed" }
+            val chore = entity.toDomain()
+            val away = database.awayPeriodDao().getByHousehold(chore.householdId).map { it.toDomain() }
+            val rotation = ChoreRotation.advanceTurn(chore, atEpochMillis, away)
+            val updated = chore.copy(
+                assignedMemberId = rotation.assignedMemberId,
+                nextDueAt = rotation.nextDueAt,
+                lastCompletedAt = atEpochMillis,
+                updatedAt = atEpochMillis,
+            )
+            database.choreCompletionDao().insert(
+                ChoreCompletionEntity(
+                    id = newId(),
+                    choreId = choreId,
+                    householdId = chore.householdId,
+                    memberId = performedByMemberId,
+                    performedAtEpochMillis = atEpochMillis,
+                    dueDateEpochMillis = chore.nextDueAt ?: chore.effectiveStartDateEpochMillis,
+                    type = ChoreCompletionType.DONE.name,
+                    createdAt = atEpochMillis,
+                ),
+            )
+            database.choreDao().update(updated.toEntity())
+            updated
+        }
+    }
+
+    override suspend fun skipChore(
+        choreId: String,
+        skippedForMemberId: String,
+        atEpochMillis: Long,
+    ): Result<Chore> = runCatchingResult {
+        require(skippedForMemberId.isNotBlank()) { "Skipped member cannot be blank" }
+        database.withTransaction {
+            val entity = database.choreDao().getById(choreId)
+                ?: error("Chore not found: $choreId")
+            require(entity.deletedAt == null) { "Chore has been removed" }
+            val chore = entity.toDomain()
+            val away = database.awayPeriodDao().getByHousehold(chore.householdId).map { it.toDomain() }
+            val rotation = ChoreRotation.advanceTurn(chore, atEpochMillis, away)
+            val updated = chore.copy(
+                assignedMemberId = rotation.assignedMemberId,
+                nextDueAt = rotation.nextDueAt,
+                updatedAt = atEpochMillis,
+            )
+            database.choreCompletionDao().insert(
+                ChoreCompletionEntity(
+                    id = newId(),
+                    choreId = choreId,
+                    householdId = chore.householdId,
+                    memberId = skippedForMemberId,
+                    performedAtEpochMillis = atEpochMillis,
+                    dueDateEpochMillis = chore.nextDueAt ?: chore.effectiveStartDateEpochMillis,
+                    type = ChoreCompletionType.SKIPPED.name,
+                    createdAt = atEpochMillis,
+                ),
+            )
+            database.choreDao().update(updated.toEntity())
+            updated
+        }
+    }
+
+    override suspend fun swapChoreTurns(
+        choreId: String,
+        firstMemberId: String,
+        secondMemberId: String,
+    ): Result<Chore> = runCatchingResult {
+        database.withTransaction {
+            val entity = database.choreDao().getById(choreId)
+                ?: error("Chore not found: $choreId")
+            require(entity.deletedAt == null) { "Chore has been removed" }
+            val chore = entity.toDomain()
+            val order = ChoreRotation.swapTurns(
+                chore.effectiveRotationOrder, firstMemberId, secondMemberId,
+            )
+            require(order.size == chore.effectiveRotationOrder.size && order != chore.effectiveRotationOrder) {
+                "Choose two different participants"
+            }
+            val now = nowMillis()
+            val updated = chore.copy(
+                rotationOrder = order,
+                participants = order,
+                assignedMemberId = when (chore.assignedMemberId) {
+                    firstMemberId -> secondMemberId
+                    secondMemberId -> firstMemberId
+                    else -> chore.assignedMemberId
+                },
+                updatedAt = now,
+            )
+            database.choreDao().update(updated.toEntity())
+            updated
+        }
+    }
+
+    override suspend fun addAwayPeriod(awayPeriod: MemberAway): Result<MemberAway> =
+        runCatchingResult {
+            validateAwayPeriod(awayPeriod)
+            database.awayPeriodDao().insert(awayPeriod.toEntity())
+            awayPeriod
+        }
+
+    override suspend fun updateAwayPeriod(awayPeriod: MemberAway): Result<MemberAway> =
+        runCatchingResult {
+            validateAwayPeriod(awayPeriod)
+            database.awayPeriodDao().getById(awayPeriod.id) ?: error("Away period not found")
+            database.awayPeriodDao().update(awayPeriod.toEntity())
+            awayPeriod
+        }
+
+    override suspend fun deleteAwayPeriod(
+        awayPeriodId: String,
+        atEpochMillis: Long,
+    ): Result<Unit> = runCatchingResult {
+        database.awayPeriodDao().softDelete(awayPeriodId, atEpochMillis, atEpochMillis)
+    }
+
+    private fun validateAwayPeriod(awayPeriod: MemberAway) {
+        require(awayPeriod.memberId.isNotBlank()) { "Member cannot be blank" }
+        require(awayPeriod.startDateEpochMillis <= awayPeriod.endDateEpochMillis) {
+            "Away start date must be on or before the end date"
+        }
+    }
 
     private fun newHousehold(
         name: String,
@@ -643,7 +813,45 @@ class HouseholdRepositoryImpl @Inject constructor(
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        icon = icon,
+        participants = participantsCsv.csvToList(),
+        startDateEpochMillis = startDateEpochMillis,
+        effortPoints = effortPoints,
     )
+
+    private fun MemberAwayEntity.toDomain() = MemberAway(
+        id = id,
+        householdId = householdId,
+        memberId = memberId,
+        startDateEpochMillis = startDateEpochMillis,
+        endDateEpochMillis = endDateEpochMillis,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        deletedAt = deletedAt,
+    )
+
+    private fun MemberAway.toEntity() = MemberAwayEntity(
+        id = id,
+        householdId = householdId,
+        memberId = memberId,
+        startDateEpochMillis = startDateEpochMillis,
+        endDateEpochMillis = endDateEpochMillis,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
+        deletedAt = deletedAt,
+    )
+
+    private fun com.hearth.core.database.entity.ChoreCompletionEntity.toDomain() =
+        com.hearth.domain.model.ChoreCompletion(
+            id = id,
+            choreId = choreId,
+            householdId = householdId,
+            memberId = memberId,
+            performedAtEpochMillis = performedAtEpochMillis,
+            dueDateEpochMillis = dueDateEpochMillis,
+            type = ChoreCompletionType.valueOf(type),
+            createdAt = createdAt,
+        )
 
     private fun Chore.toEntity() = ChoreEntity(
         id = id,
@@ -651,12 +859,16 @@ class HouseholdRepositoryImpl @Inject constructor(
         title = title,
         frequencyDays = frequencyDays,
         assignedMemberId = assignedMemberId,
-        rotationOrderCsv = rotationOrder.joinToString(","),
+        rotationOrderCsv = effectiveRotationOrder.joinToString(","),
         lastCompletedAt = lastCompletedAt,
         nextDueAt = nextDueAt,
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        icon = icon,
+        participantsCsv = participants.ifEmpty { rotationOrder }.joinToString(","),
+        startDateEpochMillis = startDateEpochMillis,
+        effortPoints = effortPoints,
     )
 
     private fun String.csvToList(): List<String> =

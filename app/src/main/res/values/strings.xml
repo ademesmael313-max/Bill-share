@@ -110,11 +110,13 @@
     <string name="common_retry">Retry</string>
     <string name="common_empty">Nothing here yet</string>
 
-    <!-- Chores (Phase 1 placeholder) -->
+    <!-- Chores -->
     <string name="bills_title">Bills</string>
     <string name="chores_title">Chores</string>
     <string name="chores_empty_title">No chores yet</string>
-    <string name="chores_empty_subtitle">Recurring chores with rotation will appear here. Chore management arrives in a later phase.</string>
+    <string name="chores_empty_subtitle">Create a recurring chore and rotate turns fairly between household members.</string>
+    <string name="settings_reminders_title">Chore reminders</string>
+    <string name="settings_reminders_hint">Get a daily reminder for due chores, with a Done action.</string>
 
     <!-- Bills: expenses, splitting, details, and recurring bills -->
     <string name="bills_add_expense">Add expense</string>

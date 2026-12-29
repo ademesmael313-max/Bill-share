@@ -29,13 +29,15 @@ class SettingsViewModel @Inject constructor(
                 settingsRepository.observeDynamicColor(),
                 householdRepository.observeHouseholds(),
                 settingsRepository.observeActiveHouseholdId(),
-            ) { themeMode, dynamicColor, households, activeId ->
+                settingsRepository.observeRemindersEnabled(),
+            ) { themeMode, dynamicColor, households, activeId, remindersEnabled ->
                 SettingsUiState(
                     isLoading = false,
                     themeMode = themeMode,
                     dynamicColor = dynamicColor,
                     households = households,
                     activeHouseholdId = activeId,
+                    remindersEnabled = remindersEnabled,
                 )
             }.collect { state ->
                 _uiState.value = state
@@ -52,6 +54,12 @@ class SettingsViewModel @Inject constructor(
     fun onDynamicColorChanged(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setDynamicColor(enabled)
+        }
+    }
+
+    fun onRemindersEnabledChanged(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setRemindersEnabled(enabled)
         }
     }
 }

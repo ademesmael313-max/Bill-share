@@ -10,6 +10,7 @@ data class SettingsUiState(
     val dynamicColor: Boolean = false,
     val households: List<Household> = emptyList(),
     val activeHouseholdId: String? = null,
+    val remindersEnabled: Boolean = false,
 ) {
     val activeHousehold: Household?
         get() = households.firstOrNull { it.id == activeHouseholdId }

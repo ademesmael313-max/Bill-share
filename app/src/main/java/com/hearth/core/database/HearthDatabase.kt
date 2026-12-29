@@ -3,13 +3,17 @@ package com.hearth.core.database
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import com.hearth.core.database.dao.AwayPeriodDao
+import com.hearth.core.database.dao.ChoreCompletionDao
 import com.hearth.core.database.dao.ChoreDao
 import com.hearth.core.database.dao.ExpenseDao
 import com.hearth.core.database.dao.HouseholdDao
 import com.hearth.core.database.dao.MemberDao
 import com.hearth.core.database.dao.RecurringBillDao
 import com.hearth.core.database.dao.SettlementDao
+import com.hearth.core.database.entity.ChoreCompletionEntity
 import com.hearth.core.database.entity.ChoreEntity
+import com.hearth.core.database.entity.MemberAwayEntity
 import com.hearth.core.database.entity.ExpenseEntity
 import com.hearth.core.database.entity.HouseholdEntity
 import com.hearth.core.database.entity.MemberEntity
@@ -28,8 +32,10 @@ import com.hearth.core.database.entity.SettlementEntity
         SettlementEntity::class,
         ChoreEntity::class,
         RecurringBillEntity::class,
+        MemberAwayEntity::class,
+        ChoreCompletionEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
@@ -41,6 +47,8 @@ abstract class HearthDatabase : RoomDatabase() {
     abstract fun recurringBillDao(): RecurringBillDao
     abstract fun settlementDao(): SettlementDao
     abstract fun choreDao(): ChoreDao
+    abstract fun awayPeriodDao(): AwayPeriodDao
+    abstract fun choreCompletionDao(): ChoreCompletionDao
 
     companion object {
         const val DATABASE_NAME = "hearth.db"

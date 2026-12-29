@@ -23,6 +23,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -68,6 +71,8 @@ fun MainShell(
     onOpenGallery: (() -> Unit)? = null,
 ) {
     val navController = rememberNavController()
+    var openBillsEditor by rememberSaveable { mutableStateOf(false) }
+    var openChoreCreator by rememberSaveable { mutableStateOf(false) }
     val animationsEnabled = rememberAnimationsEnabled()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val destination: NavDestination? = backStackEntry?.destination
@@ -144,10 +149,29 @@ fun MainShell(
                         }
                     },
                     onOpenHousehold = onOpenHousehold,
+                    onAddExpense = {
+                        openBillsEditor = true
+                        navController.navigate(BillsRoute) {
+                            popUpTo(HomeRoute) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onAddChore = {
+                        openChoreCreator = true
+                        navController.navigate(ChoresRoute) {
+                            popUpTo(HomeRoute) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
                 )
             }
             composable<BillsRoute> {
-                BillsScreen()
+                BillsScreen(
+                    initialEditorOpen = openBillsEditor,
+                    onEditorOpened = { openBillsEditor = false },
+                )
             }
             composable<BalancesRoute> {
                 BalancesScreen(
@@ -161,7 +185,10 @@ fun MainShell(
                 )
             }
             composable<ChoresRoute> {
-                ChoresScreen()
+                ChoresScreen(
+                    initialCreateOpen = openChoreCreator,
+                    onCreateOpened = { openChoreCreator = false },
+                )
             }
             composable<SettingsRoute> {
                 SettingsScreen(
