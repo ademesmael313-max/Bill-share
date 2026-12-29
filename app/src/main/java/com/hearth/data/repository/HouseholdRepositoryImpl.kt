@@ -1,5 +1,6 @@
 package com.hearth.data.repository
 
+import androidx.room.withTransaction
 import com.hearth.core.common.IoDispatcher
 import com.hearth.core.common.Result
 import com.hearth.core.common.newId
@@ -16,9 +17,13 @@ import com.hearth.domain.model.Chore
 import com.hearth.domain.model.CurrencyCode
 import com.hearth.domain.model.Expense
 import com.hearth.domain.model.Household
+import com.hearth.domain.model.HouseholdType
 import com.hearth.domain.model.Member
+import com.hearth.domain.model.MemberBalanceNotZeroException
+import com.hearth.domain.model.MemberColors
 import com.hearth.domain.model.Settlement
 import com.hearth.domain.repository.HouseholdRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -27,9 +32,7 @@ import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/**
- * Room-backed implementation. Room is the local source of truth.
- */
+/** Room-backed implementation. Room is the local source of truth. */
 @Singleton
 class HouseholdRepositoryImpl @Inject constructor(
     private val database: HearthDatabase,
@@ -42,7 +45,12 @@ class HouseholdRepositoryImpl @Inject constructor(
             .flowOn(ioDispatcher)
 
     override fun observeMembers(householdId: String): Flow<List<Member>> =
-        database.memberDao().observeByHousehold(householdId)
+        database.memberDao().observeActiveByHousehold(householdId)
+            .map { entities -> entities.map { it.toDomain() } }
+            .flowOn(ioDispatcher)
+
+    override fun observeAllMembers(householdId: String): Flow<List<Member>> =
+        database.memberDao().observeAllByHousehold(householdId)
             .map { entities -> entities.map { it.toDomain() } }
             .flowOn(ioDispatcher)
 
@@ -62,7 +70,7 @@ class HouseholdRepositoryImpl @Inject constructor(
             .flowOn(ioDispatcher)
 
     override fun observeBalances(householdId: String): Flow<List<Balance>> {
-        val members = observeMembers(householdId)
+        val members = observeAllMembers(householdId)
         val expenses = observeExpenses(householdId)
         val settlements = observeSettlements(householdId)
         val households = observeHouseholds()
@@ -78,43 +86,114 @@ class HouseholdRepositoryImpl @Inject constructor(
         }.flowOn(ioDispatcher)
     }
 
-    override suspend fun createHousehold(name: String, currencyCode: CurrencyCode): Result<Household> =
-        runCatchingResult {
-            val now = nowMillis()
-            val household = Household(
-                id = newId(),
-                name = name.trim(),
-                currencyCode = currencyCode,
-                createdAt = now,
-                updatedAt = now,
-            )
+    override suspend fun createHousehold(
+        name: String,
+        currencyCode: CurrencyCode,
+        type: HouseholdType,
+    ): Result<Household> = runCatchingResult {
+        val household = newHousehold(name, currencyCode, type)
+        database.householdDao().insert(household.toEntity())
+        household
+    }
+
+    override suspend fun createHouseholdWithMember(
+        name: String,
+        type: HouseholdType,
+        currencyCode: CurrencyCode,
+        memberName: String,
+    ): Result<Household> = runCatchingResult {
+        val household = newHousehold(name, currencyCode, type)
+        val member = newMember(
+            householdId = household.id,
+            name = memberName,
+            colorHex = MemberColors.forIndex(0),
+        )
+        database.withTransaction {
             database.householdDao().insert(household.toEntity())
-            household
-        }
-
-    override suspend fun addMember(householdId: String, name: String): Result<Member> =
-        runCatchingResult {
-            val now = nowMillis()
-            val member = Member(
-                id = newId(),
-                householdId = householdId,
-                name = name.trim(),
-                createdAt = now,
-                updatedAt = now,
-            )
             database.memberDao().insert(member.toEntity())
-            member
         }
+        household
+    }
 
-    override suspend fun removeMember(memberId: String): Result<Unit> =
-        runCatchingResult {
+    override suspend fun addMember(
+        householdId: String,
+        name: String,
+        colorHex: String?,
+        accountId: String?,
+    ): Result<Member> = runCatchingResult {
+        database.householdDao().getById(householdId)
+            ?: error("Household not found: $householdId")
+        val existingMembers = database.memberDao().getAllByHousehold(householdId)
+        val member = newMember(
+            householdId = householdId,
+            name = name,
+            colorHex = colorHex ?: MemberColors.forIndex(existingMembers.size),
+            accountId = accountId,
+        )
+        database.memberDao().insert(member.toEntity())
+        member
+    }
+
+    override suspend fun updateMember(
+        memberId: String,
+        name: String,
+        colorHex: String?,
+    ): Result<Member> = runCatchingResult {
+        val entity = database.memberDao().getById(memberId)
+            ?: error("Member not found: $memberId")
+        val updated = entity.copy(
+            name = requireName(name, "Member name"),
+            colorHex = colorHex ?: entity.colorHex,
+            updatedAt = nowMillis(),
+        )
+        database.memberDao().update(updated)
+        updated.toDomain()
+    }
+
+    override suspend fun archiveMember(memberId: String): Result<Unit> = runCatchingResult {
+        database.withTransaction {
             val entity = database.memberDao().getById(memberId)
                 ?: error("Member not found: $memberId")
+            requireSettled(entity)
+            val now = nowMillis()
             database.memberDao().update(
-                entity.copy(deletedAt = nowMillis(), updatedAt = nowMillis())
+                entity.copy(archivedAt = now, updatedAt = now),
             )
-            Unit
         }
+        Unit
+    }
+
+    override suspend fun restoreMember(memberId: String): Result<Unit> = runCatchingResult {
+        val entity = database.memberDao().getById(memberId)
+            ?: error("Member not found: $memberId")
+        database.memberDao().update(
+            entity.copy(archivedAt = null, updatedAt = nowMillis()),
+        )
+        Unit
+    }
+
+    override suspend fun linkMemberToAccount(memberId: String, accountId: String): Result<Member> =
+        runCatchingResult {
+            require(accountId.isNotBlank()) { "Account id cannot be blank" }
+            val entity = database.memberDao().getById(memberId)
+                ?: error("Member not found: $memberId")
+            val updated = entity.copy(accountId = accountId.trim(), updatedAt = nowMillis())
+            database.memberDao().update(updated)
+            updated.toDomain()
+        }
+
+    override suspend fun removeMember(memberId: String): Result<Unit> = runCatchingResult {
+        database.withTransaction {
+            val entity = database.memberDao().getById(memberId)
+                ?: error("Member not found: $memberId")
+            requireSettled(entity)
+            val now = nowMillis()
+            database.memberDao().update(
+                entity.copy(deletedAt = now, updatedAt = now),
+            )
+        }
+        Unit
+    }
 
     override suspend fun addExpense(expense: Expense): Result<Expense> =
         runCatchingResult {
@@ -134,6 +213,69 @@ class HouseholdRepositoryImpl @Inject constructor(
             chore
         }
 
+    private fun newHousehold(
+        name: String,
+        currencyCode: CurrencyCode,
+        type: HouseholdType,
+    ): Household {
+        val now = nowMillis()
+        return Household(
+            id = newId(),
+            name = requireName(name, "Household name"),
+            currencyCode = currencyCode,
+            createdAt = now,
+            updatedAt = now,
+            type = type,
+        )
+    }
+
+    private fun newMember(
+        householdId: String,
+        name: String,
+        colorHex: String?,
+        accountId: String? = null,
+    ): Member {
+        val now = nowMillis()
+        return Member(
+            id = newId(),
+            householdId = householdId,
+            name = requireName(name, "Member name"),
+            colorHex = colorHex,
+            createdAt = now,
+            updatedAt = now,
+            accountId = accountId,
+        )
+    }
+
+    /**
+     * Calculates a member's current balance from all non-deleted household records.
+     * The check and subsequent update run in one Room transaction.
+     */
+    private suspend fun requireSettled(member: MemberEntity) {
+        val household = database.householdDao().getById(member.householdId)
+            ?: error("Household not found: ${member.householdId}")
+        val expenses = database.expenseDao().getByHousehold(member.householdId)
+            .map { it.toDomain() }
+        val settlements = database.settlementDao().getByHousehold(member.householdId)
+            .map { it.toDomain() }
+        val members = database.memberDao().getAllByHousehold(member.householdId)
+        val balance = BalanceCalculator.computeBalances(
+            expenses = expenses,
+            settlements = settlements,
+            memberIds = members.map { it.id },
+            currencyCode = CurrencyCode.fromCode(household.currencyCode),
+        ).firstOrNull { it.memberId == member.id }?.balanceMinor ?: 0L
+        if (balance != 0L) {
+            throw MemberBalanceNotZeroException(member.id, balance)
+        }
+    }
+
+    private fun requireName(value: String, label: String): String {
+        val trimmed = value.trim()
+        require(trimmed.isNotBlank()) { "$label cannot be blank" }
+        return trimmed
+    }
+
     // --- Mappers ---
 
     private fun HouseholdEntity.toDomain() = Household(
@@ -143,6 +285,7 @@ class HouseholdRepositoryImpl @Inject constructor(
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        type = HouseholdType.fromCode(householdType),
     )
 
     private fun Household.toEntity() = HouseholdEntity(
@@ -152,6 +295,7 @@ class HouseholdRepositoryImpl @Inject constructor(
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        householdType = type.name,
     )
 
     private fun MemberEntity.toDomain() = Member(
@@ -162,6 +306,8 @@ class HouseholdRepositoryImpl @Inject constructor(
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        accountId = accountId,
+        archivedAt = archivedAt,
     )
 
     private fun Member.toEntity() = MemberEntity(
@@ -172,6 +318,8 @@ class HouseholdRepositoryImpl @Inject constructor(
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        accountId = accountId,
+        archivedAt = archivedAt,
     )
 
     private fun ExpenseEntity.toDomain() = Expense(
@@ -181,7 +329,7 @@ class HouseholdRepositoryImpl @Inject constructor(
         amountMinor = amountMinor,
         currencyCode = CurrencyCode.fromCode(currencyCode),
         paidByMemberId = paidByMemberId,
-        splitMemberIds = splitMemberIdsCsv.toList(),
+        splitMemberIds = splitMemberIdsCsv.csvToList(),
         category = category,
         dateEpochMillis = dateEpochMillis,
         createdAt = createdAt,
@@ -234,7 +382,7 @@ class HouseholdRepositoryImpl @Inject constructor(
         title = title,
         frequencyDays = frequencyDays,
         assignedMemberId = assignedMemberId,
-        rotationOrder = rotationOrderCsv.toList(),
+        rotationOrder = rotationOrderCsv.csvToList(),
         lastCompletedAt = lastCompletedAt,
         nextDueAt = nextDueAt,
         createdAt = createdAt,
@@ -256,13 +404,14 @@ class HouseholdRepositoryImpl @Inject constructor(
         deletedAt = deletedAt,
     )
 
-    private fun String.toList(): List<String> =
+    private fun String.csvToList(): List<String> =
         if (isBlank()) emptyList() else split(",").filter { it.isNotBlank() }
 
     private suspend fun <T> runCatchingResult(block: suspend () -> T): Result<T> =
         try {
             Result.Success(block())
         } catch (t: Throwable) {
+            if (t is CancellationException) throw t
             Result.Failure(t.message ?: "Unexpected error", t)
         }
 }

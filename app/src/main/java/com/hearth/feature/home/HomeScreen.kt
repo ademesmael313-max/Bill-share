@@ -120,6 +120,8 @@ fun HomeContent(
             }
             else -> {
                 val household = uiState.household
+                val activeMemberIds = uiState.members.mapTo(mutableSetOf()) { it.id }
+                val visibleBalances = uiState.balances.filter { it.memberId in activeMemberIds }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -148,7 +150,7 @@ fun HomeContent(
                             color = MaterialTheme.colorScheme.onBackground,
                         )
                     }
-                    if (uiState.balances.isEmpty()) {
+                    if (visibleBalances.isEmpty()) {
                         item {
                             Text(
                                 text = stringResource(R.string.home_empty_subtitle),
@@ -157,13 +159,14 @@ fun HomeContent(
                             )
                         }
                     } else {
-                        items(uiState.balances, key = { it.memberId }) { balance ->
+                        items(visibleBalances, key = { it.memberId }) { balance ->
                             val member = uiState.members.firstOrNull {
                                 it.id == balance.memberId
                             }
                             BalanceRow(
                                 memberName = member?.name ?: balance.memberId,
                                 memberId = balance.memberId,
+                                colorHex = member?.colorHex,
                                 balance = balance,
                             )
                         }
@@ -264,6 +267,7 @@ private fun BalanceRow(
     memberName: String,
     memberId: String,
     balance: Balance,
+    colorHex: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -271,7 +275,7 @@ private fun BalanceRow(
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MemberAvatar(memberId = memberId, name = memberName)
+        MemberAvatar(memberId = memberId, name = memberName, colorHex = colorHex)
         Column(
             modifier = Modifier
                 .weight(1f)
@@ -316,7 +320,11 @@ private fun MemberRow(members: List<Member>) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         members.forEach { member ->
-            MemberAvatar(memberId = member.id, name = member.name)
+            MemberAvatar(
+                memberId = member.id,
+                name = member.name,
+                colorHex = member.colorHex,
+            )
         }
     }
 }

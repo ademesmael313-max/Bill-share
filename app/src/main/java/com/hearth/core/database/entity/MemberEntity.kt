@@ -16,4 +16,8 @@ data class MemberEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long? = null,
+    /** Null for a placeholder; populated when linked to a real account later. */
+    val accountId: String? = null,
+    /** Archiving is separate from deletion so management can show history. */
+    val archivedAt: Long? = null,
 )

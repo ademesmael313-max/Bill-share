@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hearth.R
+import com.hearth.core.design.component.AvatarStack
 import com.hearth.core.design.component.HearthButton
 import com.hearth.core.design.component.HearthButtonSpinner
 import com.hearth.core.design.component.HearthEmptyState
@@ -41,9 +42,12 @@ import com.hearth.core.design.component.HearthLoadingState
 import com.hearth.core.design.component.HearthTextButton
 import com.hearth.core.design.component.MemberAvatar
 import com.hearth.core.design.theme.HearthTheme
+import com.hearth.domain.model.Balance
 import com.hearth.domain.model.CurrencyCode
 import com.hearth.domain.model.Household
+import com.hearth.domain.model.HouseholdType
 import com.hearth.domain.model.Member
+import com.hearth.domain.model.format
 
 @Composable
 fun HouseholdScreen(
@@ -60,6 +64,12 @@ fun HouseholdScreen(
         onAddMember = viewModel::addMember,
         onRemoveMember = viewModel::removeMember,
         onRetry = viewModel::retry,
+        onEditMember = viewModel::startEditing,
+        onEditingNameChange = viewModel::onEditingNameChange,
+        onSaveMember = viewModel::saveMember,
+        onCancelEdit = viewModel::cancelEditing,
+        onArchiveMember = viewModel::archiveMember,
+        onRestoreMember = viewModel::restoreMember,
     )
 }
 
@@ -72,6 +82,12 @@ fun HouseholdContent(
     onAddMember: () -> Unit,
     onRemoveMember: (String) -> Unit,
     onRetry: () -> Unit,
+    onEditMember: (String) -> Unit = {},
+    onEditingNameChange: (String) -> Unit = {},
+    onSaveMember: () -> Unit = {},
+    onCancelEdit: () -> Unit = {},
+    onArchiveMember: (String) -> Unit = {},
+    onRestoreMember: (String) -> Unit = {},
 ) {
     Scaffold(
         topBar = {
@@ -111,6 +127,7 @@ fun HouseholdContent(
                 )
             }
             else -> {
+                val activeMembers = uiState.members.filter { !it.isArchived }
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -134,10 +151,23 @@ fun HouseholdContent(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${uiState.currencyCode.code} (${uiState.currencyCode.symbol})",
+                            text = "${uiState.currencyCode.code} (${uiState.currencyCode.symbol}) · ${
+                                stringResource(
+                                    if (uiState.household?.type == HouseholdType.FAMILY) {
+                                        R.string.onboarding_type_family
+                                    } else {
+                                        R.string.onboarding_type_roommates
+                                    },
+                                )
+                            }",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
+                    }
+                    if (activeMembers.isNotEmpty()) {
+                        item {
+                            AvatarStack(members = activeMembers)
+                        }
                     }
                     item {
                         Text(
@@ -150,29 +180,26 @@ fun HouseholdContent(
                         item {
                             HearthEmptyState(
                                 title = stringResource(R.string.household_empty_title),
-                                subtitle = stringResource(
-                                    R.string.household_empty_subtitle,
-                                ),
+                                subtitle = stringResource(R.string.household_empty_subtitle),
                             )
                         }
                     } else {
                         items(uiState.members, key = { it.id }) { member ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                MemberAvatar(memberId = member.id, name = member.name)
-                                Spacer(Modifier.width(12.dp))
-                                Text(
-                                    text = member.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                HearthTextButton(onClick = { onRemoveMember(member.id) }) {
-                                    Text(text = stringResource(R.string.household_remove_member))
-                                }
-                            }
+                            MemberManagementRow(
+                                member = member,
+                                balance = uiState.balanceFor(member.id),
+                                isBusy = uiState.busyMemberId == member.id,
+                                isEditing = uiState.editingMemberId == member.id,
+                                editingName = uiState.editingName,
+                                isSaving = uiState.isSaving,
+                                onEdit = { onEditMember(member.id) },
+                                onEditingNameChange = onEditingNameChange,
+                                onSave = onSaveMember,
+                                onCancelEdit = onCancelEdit,
+                                onArchive = { onArchiveMember(member.id) },
+                                onRestore = { onRestoreMember(member.id) },
+                                onRemove = { onRemoveMember(member.id) },
+                            )
                         }
                     }
                     item {
@@ -188,11 +215,7 @@ fun HouseholdContent(
                                 onValueChange = onNewMemberNameChange,
                                 modifier = Modifier.fillMaxWidth(),
                                 placeholder = {
-                                    Text(
-                                        stringResource(
-                                            R.string.household_add_member_hint,
-                                        ),
-                                    )
+                                    Text(stringResource(R.string.household_add_member_hint))
                                 },
                                 singleLine = true,
                                 shape = MaterialTheme.shapes.medium,
@@ -206,11 +229,7 @@ fun HouseholdContent(
                                 if (uiState.isAdding) {
                                     HearthButtonSpinner()
                                 } else {
-                                    Text(
-                                        stringResource(
-                                            R.string.household_add_member_button,
-                                        ),
-                                    )
+                                    Text(stringResource(R.string.household_add_member_button))
                                 }
                             }
                             if (uiState.error != null) {
@@ -218,9 +237,11 @@ fun HouseholdContent(
                                 val errorText = when (uiState.error) {
                                     HouseholdError.EMPTY_NAME ->
                                         stringResource(R.string.household_error_empty_name)
+                                    HouseholdError.BALANCE_NOT_ZERO ->
+                                        stringResource(R.string.household_balance_not_zero)
                                     HouseholdError.GENERIC, null ->
                                         uiState.genericErrorMessage
-                                            ?: stringResource(R.string.common_error_generic)
+                                            ?: stringResource(R.string.household_error_generic)
                                 }
                                 Text(
                                     text = errorText,
@@ -233,6 +254,108 @@ fun HouseholdContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MemberManagementRow(
+    member: Member,
+    balance: Balance?,
+    isBusy: Boolean,
+    isEditing: Boolean,
+    editingName: String,
+    isSaving: Boolean,
+    onEdit: () -> Unit,
+    onEditingNameChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onCancelEdit: () -> Unit,
+    onArchive: () -> Unit,
+    onRestore: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MemberAvatar(
+                memberId = member.id,
+                name = member.name,
+                colorHex = member.colorHex,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = member.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = memberBalanceText(balance, member.isArchived),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (isBusy) HearthButtonSpinner()
+        }
+        if (isEditing) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedTextField(
+                value = editingName,
+                onValueChange = onEditingNameChange,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text(stringResource(R.string.household_add_member_label)) },
+                shape = MaterialTheme.shapes.medium,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row {
+                HearthButton(onClick = onSave, enabled = !isSaving) {
+                    if (isSaving) HearthButtonSpinner()
+                    else Text(stringResource(R.string.household_save_member))
+                }
+                Spacer(Modifier.width(8.dp))
+                HearthTextButton(onClick = onCancelEdit, enabled = !isSaving) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            }
+        } else {
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                HearthTextButton(onClick = onEdit) {
+                    Text(stringResource(R.string.household_edit_member))
+                }
+                if (member.isArchived) {
+                    HearthTextButton(onClick = onRestore) {
+                        Text(stringResource(R.string.household_restore_member))
+                    }
+                } else {
+                    HearthTextButton(onClick = onArchive) {
+                        Text(stringResource(R.string.household_archive_member))
+                    }
+                }
+                HearthTextButton(onClick = onRemove) {
+                    Text(stringResource(R.string.household_remove_member))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun memberBalanceText(balance: Balance?, isArchived: Boolean): String {
+    if (isArchived) return stringResource(R.string.household_archived)
+    if (balance == null || balance.isSettled) {
+        return stringResource(R.string.household_balance_settled)
+    }
+    val amount = balance.money.abs().format()
+    return if (balance.isOwed) {
+        "$amount ${stringResource(R.string.household_balance_owed)}"
+    } else {
+        "$amount ${stringResource(R.string.household_balance_owes)}"
     }
 }
 
@@ -265,6 +388,10 @@ private fun HouseholdPreview() {
                         createdAt = 0L,
                         updatedAt = 0L,
                     ),
+                ),
+                balances = listOf(
+                    Balance("m1", 2500L, CurrencyCode.ETB),
+                    Balance("m2", -2500L, CurrencyCode.ETB),
                 ),
             ),
             onBack = {},

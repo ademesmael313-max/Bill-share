@@ -12,4 +12,6 @@ data class HouseholdEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long? = null,
+    /** ROOMMATES or FAMILY; the migration default preserves existing households. */
+    val householdType: String = "ROOMMATES",
 )

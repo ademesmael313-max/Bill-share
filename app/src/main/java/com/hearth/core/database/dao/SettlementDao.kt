@@ -14,6 +14,9 @@ interface SettlementDao {
     @Query("SELECT * FROM settlements WHERE householdId = :householdId AND deletedAt IS NULL ORDER BY createdAt DESC")
     fun observeByHousehold(householdId: String): Flow<List<SettlementEntity>>
 
+    @Query("SELECT * FROM settlements WHERE householdId = :householdId AND deletedAt IS NULL")
+    suspend fun getByHousehold(householdId: String): List<SettlementEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(settlement: SettlementEntity)
 

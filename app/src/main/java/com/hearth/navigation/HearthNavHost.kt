@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -37,12 +38,11 @@ fun HearthNavHost(
     val navController = rememberNavController()
     val animationsEnabled = rememberAnimationsEnabled()
     val isLoading = onboardingCompleted == null || hasHousehold == null
-    val startDestination: Any =
-        if (!isLoading && onboardingCompleted == true && hasHousehold == true) {
-            MainShellRoute
-        } else {
-            OnboardingRoute
-        }
+    // Compute once when loading finishes. Later DataStore/Room emissions must
+    // not rebuild the graph underneath an active destination.
+    val startDestination: Any = remember(isLoading) {
+        if (!isLoading && hasHousehold == true) MainShellRoute else OnboardingRoute
+    }
 
     if (isLoading) {
         HearthLoadingState(message = stringResource(R.string.common_loading))
@@ -65,6 +65,7 @@ fun HearthNavHost(
         ) {
             composable<OnboardingRoute> {
                 OnboardingScreen(
+                    startAtSetup = onboardingCompleted == true && hasHousehold != true,
                     onHouseholdCreated = {
                         navController.navigate(MainShellRoute) {
                             popUpTo(OnboardingRoute) { inclusive = true }

@@ -6,19 +6,24 @@ import com.hearth.domain.model.Chore
 import com.hearth.domain.model.CurrencyCode
 import com.hearth.domain.model.Expense
 import com.hearth.domain.model.Household
+import com.hearth.domain.model.HouseholdType
 import com.hearth.domain.model.Member
 import com.hearth.domain.model.Settlement
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Household data. Interface so sync (Phase 6) can be added without rewriting UI.
- * Implementations observe Room (local source of truth) and expose [Flow]s.
+ * Household data. Room is the local source of truth; sync can be added later
+ * without changing the feature APIs.
  */
 interface HouseholdRepository {
 
     fun observeHouseholds(): Flow<List<Household>>
 
+    /** Active members only. */
     fun observeMembers(householdId: String): Flow<List<Member>>
+
+    /** Active and archived members, for management and historical balances. */
+    fun observeAllMembers(householdId: String): Flow<List<Member>>
 
     fun observeExpenses(householdId: String): Flow<List<Expense>>
 
@@ -26,13 +31,47 @@ interface HouseholdRepository {
 
     fun observeChores(householdId: String): Flow<List<Chore>>
 
+    /** Balances include archived members so their financial history is not lost. */
     fun observeBalances(householdId: String): Flow<List<Balance>>
 
-    suspend fun createHousehold(name: String, currencyCode: CurrencyCode): Result<Household>
+    suspend fun createHousehold(
+        name: String,
+        currencyCode: CurrencyCode,
+        type: HouseholdType = HouseholdType.ROOMMATES,
+    ): Result<Household>
 
-    suspend fun addMember(householdId: String, name: String): Result<Member>
+    /** Creates the household and its first placeholder member in one transaction. */
+    suspend fun createHouseholdWithMember(
+        name: String,
+        type: HouseholdType,
+        currencyCode: CurrencyCode,
+        memberName: String,
+    ): Result<Household>
 
-    /** Soft-deletes a member (sets deletedAt). */
+    /** Adds a placeholder member. A stable avatar color is assigned when omitted. */
+    suspend fun addMember(
+        householdId: String,
+        name: String,
+        colorHex: String? = null,
+        accountId: String? = null,
+    ): Result<Member>
+
+    /** Edits a member's display name and, optionally, avatar color. */
+    suspend fun updateMember(
+        memberId: String,
+        name: String,
+        colorHex: String? = null,
+    ): Result<Member>
+
+    /** Archives a member without deleting their financial history. */
+    suspend fun archiveMember(memberId: String): Result<Unit>
+
+    suspend fun restoreMember(memberId: String): Result<Unit>
+
+    /** Links a placeholder to an account when account sync becomes available. */
+    suspend fun linkMemberToAccount(memberId: String, accountId: String): Result<Member>
+
+    /** Soft-deletes a member only after their balance has been settled. */
     suspend fun removeMember(memberId: String): Result<Unit>
 
     suspend fun addExpense(expense: Expense): Result<Expense>

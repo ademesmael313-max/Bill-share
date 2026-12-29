@@ -11,6 +11,9 @@ data class Household(
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long? = null,
+    /** Defaults keep records created by Phase 1 source-compatible. */
+    val type: HouseholdType = HouseholdType.ROOMMATES,
 ) {
     val isDeleted: Boolean get() = deletedAt != null
+    val householdType: HouseholdType get() = type
 }

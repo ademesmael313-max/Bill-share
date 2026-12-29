@@ -26,7 +26,7 @@ import com.hearth.core.database.entity.SettlementEntity
         SettlementEntity::class,
         ChoreEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)
