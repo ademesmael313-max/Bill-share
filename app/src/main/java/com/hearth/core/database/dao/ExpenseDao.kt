@@ -14,6 +14,9 @@ interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE householdId = :householdId AND deletedAt IS NULL ORDER BY dateEpochMillis DESC")
     fun observeByHousehold(householdId: String): Flow<List<ExpenseEntity>>
 
+    @Query("SELECT * FROM expenses WHERE householdId = :householdId AND deletedAt IS NULL")
+    suspend fun getByHousehold(householdId: String): List<ExpenseEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(expense: ExpenseEntity)
 

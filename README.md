@@ -8,7 +8,27 @@ settle-up log, and recurring chores with automatic rotation.
 features. Premium (Phase 7) adds additional households and exportable
 PDF/CSV reports.
 
-## Phase 1 — Foundation and design system (this phase)
+## Phase 2 — Household onboarding and member management
+
+Phase 2 adds a skippable three-page intro for bills, chores and settle-up,
+with parallax hero motion. The setup step collects the household name,
+roommates/family type, currency and your name, then creates the household and
+first placeholder member in one Room transaction. Members have stable avatar
+colors and can later be linked to accounts without changing their local identity.
+
+The household screen supports name-only member creation, editing, archiving,
+restoration and soft removal. Members with a nonzero balance are protected
+from archiving/removal until their balance is settled. New members enter the
+avatar stack with a spring, and the successful setup action morphs into a
+checkmark. Room schema v2 includes a v1→v2 migration; household and member
+records remain in Room across app restarts.
+
+**Phase 2 acceptance check:** create a household with several members, close
+and reopen the app, and confirm that the household, member names, colors,
+account links and archive state are still present. The included instrumented
+`HouseholdRepositoryPersistenceTest` exercises this database reopen scenario.
+
+## Phase 1 — Foundation and design system
 
 Phase 1 delivers a runnable app shell with the full architecture, data layer,
 design system, bottom navigation and a debug component gallery. Expense
@@ -37,10 +57,11 @@ looks correct in light and dark mode.
   `BalanceCalculator` (positive = owed/creditor, negative = owes/debtor),
   `ChoreRotation` (wraps in rotation order; `nextDueAt = completedAt +
   frequencyDays`).
-- **Data:** Room (`HearthDatabase`, 5 entities, 5 DAOs, `Converters`) as the
-  local source of truth; DataStore preferences for theme, dynamic color,
-  onboarding flag and active household. Repository implementations map
-  entities ↔ domain models.
+- **Data:** Room (`HearthDatabase`, 5 entities, 5 DAOs, `Converters`, schema
+  v2 with `MIGRATION_1_2`) as the local source of truth; DataStore preferences
+  for theme, dynamic color, onboarding flag and active household. Repository
+  implementations map entities ↔ domain models and enforce transactional
+  household creation and balance-safe member mutations.
 - **DI:** Hilt modules for dispatchers, database/DataStore, and repository
   bindings. `HearthApp` schedules a daily `ReminderWorker` (WorkManager).
 - **Navigation:** Type-safe routes (`OnboardingRoute`, `MainShellRoute`,
@@ -53,10 +74,12 @@ looks correct in light and dark mode.
   Edge-to-edge (`enableEdgeToEdge`) and predictive back
   (`android:enableOnBackInvokedCallback`).
 - **Screens (MVVM/UDF, immutable UiState + StateFlow):**
-  - Onboarding: create household (name + currency picker) and first member.
+  - Onboarding: three animated/skippable feature pages, then household setup
+    (name, roommates/family type, currency picker) and first member.
   - Home: total spent, per-member balances, members row, chores list.
   - Bills / Chores: Phase 1 placeholders showing the shared `EmptyState`.
-  - Household: member list, add/remove members, currency display.
+  - Household: animated avatar stack, member balances, name-only creation,
+    edit/archive/restore/remove controls and balance-guard errors.
   - Settings: theme (System/Light/Dark), dynamic-color toggle, active
     household, about/version, and (debug only) component-gallery entry.
   - All screens include loading, empty and error states and `@Preview`s.
@@ -117,15 +140,20 @@ Home (balances/members/chores), Household (manage members) and Settings
 ### How to test
 
 1. **Unit tests:** `./gradlew testDebugUnitTest` — covers split remainder
-   handling, balance signs, soft-delete filtering, rotation wrap-around and
-   money formatting.
-2. **Manual:** launch the app → onboarding creates a household + first member
-   → all four bottom-nav tabs switch smoothly → Household screen adds/removes
-   members → Settings switches System/Light/Dark theme and dynamic color
-   (persists across restarts via DataStore) → in debug builds, open
-   Settings → Component gallery and verify every component in light and dark
-   mode (toggle theme in Settings).
-3. **Previews:** open `HomeScreen.kt`, `HouseholdScreen.kt`,
+   handling, balance signs, soft-delete filtering, rotation wrap-around,
+   money formatting, household types, member colors and placeholder linking.
+2. **Persistence tests:** with a device or emulator connected, run
+   `./gradlew connectedDebugAndroidTest`. The Room reopen test creates a
+   household with several members, edits/archives/links them, closes the
+   database and verifies the records after reopening.
+3. **Manual:** launch the app → skip or finish the three intro pages → create
+   a household with a type, currency and your name → add several members →
+   edit/archive/restore them → force-stop and reopen the app to verify the
+   household and members persist → all four bottom-nav tabs switch smoothly →
+   Settings switches System/Light/Dark theme and dynamic color (persists
+   across restarts via DataStore) → in debug builds, open Settings →
+   Component gallery and verify every component in light and dark mode.
+4. **Previews:** open `HomeScreen.kt`, `HouseholdScreen.kt`,
    `SettingsScreen.kt`, `OnboardingScreen.kt` or `GalleryScreen.kt` in Android
    Studio and use the Compose Preview pane. The gallery includes explicit
    light and dark previews.

@@ -11,11 +11,19 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface MemberDao {
 
+    /** Active members only; archived members remain in household history. */
+    @Query("SELECT * FROM members WHERE householdId = :householdId AND deletedAt IS NULL AND archivedAt IS NULL ORDER BY createdAt ASC")
+    fun observeActiveByHousehold(householdId: String): Flow<List<MemberEntity>>
+
+    /** Active and archived members, but never soft-deleted records. */
     @Query("SELECT * FROM members WHERE householdId = :householdId AND deletedAt IS NULL ORDER BY createdAt ASC")
-    fun observeByHousehold(householdId: String): Flow<List<MemberEntity>>
+    fun observeAllByHousehold(householdId: String): Flow<List<MemberEntity>>
 
     @Query("SELECT * FROM members WHERE id = :id AND deletedAt IS NULL")
     suspend fun getById(id: String): MemberEntity?
+
+    @Query("SELECT * FROM members WHERE householdId = :householdId AND deletedAt IS NULL")
+    suspend fun getAllByHousehold(householdId: String): List<MemberEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(member: MemberEntity)

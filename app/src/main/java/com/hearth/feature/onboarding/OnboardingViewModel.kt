@@ -4,9 +4,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hearth.core.common.Result
 import com.hearth.domain.model.CurrencyCode
+import com.hearth.domain.model.HouseholdType
 import com.hearth.domain.repository.HouseholdRepository
 import com.hearth.domain.repository.SettingsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,9 +37,14 @@ class OnboardingViewModel @Inject constructor(
         _uiState.update { it.copy(selectedCurrency = currency) }
     }
 
+    fun onHouseholdTypeSelected(type: HouseholdType) {
+        _uiState.update { it.copy(selectedType = type) }
+    }
+
+    /** Creates the household and the first placeholder member atomically. */
     fun createHousehold() {
         val state = _uiState.value
-        if (state.isCreating) return
+        if (state.isCreating || state.isCreated) return
         if (state.householdName.isBlank()) {
             _uiState.update { it.copy(error = OnboardingError.EMPTY_HOUSEHOLD_NAME) }
             return
@@ -46,40 +53,33 @@ class OnboardingViewModel @Inject constructor(
             _uiState.update { it.copy(error = OnboardingError.EMPTY_MEMBER_NAME) }
             return
         }
+        _uiState.update { it.copy(isCreating = true, error = null, genericErrorMessage = null) }
         viewModelScope.launch {
-            _uiState.update { it.copy(isCreating = true, error = null, genericErrorMessage = null) }
-            val householdResult = householdRepository.createHousehold(
+            val result = householdRepository.createHouseholdWithMember(
                 name = state.householdName,
+                type = state.selectedType,
                 currencyCode = state.selectedCurrency,
+                memberName = state.memberName,
             )
-            when (householdResult) {
+            when (result) {
                 is Result.Failure -> _uiState.update {
                     it.copy(
                         isCreating = false,
                         error = OnboardingError.GENERIC,
-                        genericErrorMessage = householdResult.message,
+                        genericErrorMessage = result.message,
                     )
                 }
                 is Result.Success -> {
-                    val household = householdResult.value
-                    val memberResult = householdRepository.addMember(
-                        householdId = household.id,
-                        name = state.memberName,
-                    )
-                    when (memberResult) {
-                        is Result.Failure -> _uiState.update {
-                            it.copy(
-                                isCreating = false,
-                                error = OnboardingError.GENERIC,
-                                genericErrorMessage = memberResult.message,
-                            )
-                        }
-                        is Result.Success -> {
-                            settingsRepository.setActiveHouseholdId(household.id)
-                            settingsRepository.setOnboardingCompleted(true)
-                            _uiState.update { it.copy(isCreating = false, isCreated = true) }
-                        }
+                    val household = result.value
+                    try {
+                        settingsRepository.setActiveHouseholdId(household.id)
+                        settingsRepository.setOnboardingCompleted(true)
+                    } catch (error: Throwable) {
+                        if (error is CancellationException) throw error
+                        // Room has already committed the household. Do not leave
+                        // the user stuck on a failed save if preferences fail.
                     }
+                    _uiState.update { it.copy(isCreating = false, isCreated = true) }
                 }
             }
         }

@@ -22,8 +22,8 @@ import com.hearth.R
 import com.hearth.core.design.theme.MemberTints
 
 /**
- * Circular avatar with member initials. Tint is deterministic from [memberId]
- * so each member keeps a stable color.
+ * Circular avatar with member initials. A saved [colorHex] wins over the
+ * deterministic fallback, so placeholder members keep the same identity.
  */
 @Composable
 fun MemberAvatar(
@@ -32,10 +32,13 @@ fun MemberAvatar(
     modifier: Modifier = Modifier,
     size: Dp = 40.dp,
     tint: Color? = null,
+    colorHex: String? = null,
 ) {
-    val color = tint ?: remember(memberId) {
-        MemberTints[(memberId.hashCode() and Int.MAX_VALUE) % MemberTints.size]
-    }
+    val color = tint
+        ?: colorHex?.let(::parseMemberColor)
+        ?: remember(memberId) {
+            MemberTints[(memberId.hashCode() and Int.MAX_VALUE) % MemberTints.size]
+        }
     val initials = remember(name) {
         name.trim()
             .split(Regex("\\s+"))
@@ -58,4 +61,13 @@ fun MemberAvatar(
             color = Color.White,
         )
     }
+}
+
+private fun parseMemberColor(value: String): Color? {
+    val hex = value.trim().removePrefix("#")
+    if (hex.length != 6 && hex.length != 8) return null
+    return runCatching {
+        val raw = hex.toLong(16)
+        Color(if (hex.length == 6) raw or 0xFF000000L else raw)
+    }.getOrNull()
 }

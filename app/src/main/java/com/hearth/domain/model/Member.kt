@@ -2,6 +2,9 @@ package com.hearth.domain.model
 
 /**
  * A member of a household.
+ *
+ * New members are placeholders until [accountId] is linked to a real account.
+ * Archiving hides a member from active lists without erasing their history.
  */
 data class Member(
     val id: String,
@@ -12,6 +15,21 @@ data class Member(
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long? = null,
+    /** Null means this is a placeholder that can later be linked to an account. */
+    val accountId: String? = null,
+    /** Null means active; archived members remain available in management/history. */
+    val archivedAt: Long? = null,
 ) {
     val isDeleted: Boolean get() = deletedAt != null
+    val isArchived: Boolean get() = archivedAt != null
+    val isPlaceholder: Boolean get() = accountId == null
+    val linkedAccountId: String? get() = accountId
 }
+
+/** Thrown when a financial operation would strand a member with a nonzero balance. */
+class MemberBalanceNotZeroException(
+    val memberId: String,
+    val balanceMinor: Long,
+) : IllegalStateException(
+    "Member has a non-zero balance ($balanceMinor minor units) and cannot be removed or archived.",
+)
