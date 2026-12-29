@@ -11,6 +11,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.findStartDestination
 import androidx.navigation.toRoute
 import com.hearth.BuildConfig
 import com.hearth.R
@@ -39,6 +40,7 @@ fun HearthNavHost(
     onboardingCompleted: Boolean?,
     hasHousehold: Boolean?,
     inviteCode: String? = null,
+    onInviteConsumed: () -> Unit = {},
 ) {
     val navController = rememberNavController()
     val animationsEnabled = rememberAnimationsEnabled()
@@ -107,6 +109,12 @@ fun HearthNavHost(
                     initialCode = route.code,
                     onBack = { navController.popBackStack() },
                     onOpenAuth = { navController.navigate(AuthRoute) },
+                    onRedeemed = {
+                        navController.navigate(MainShellRoute) {
+                            popUpTo(navController.graph.findStartDestination().id) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
                 )
             }
             composable<ActivityRoute> { backStackEntry ->
@@ -156,7 +164,9 @@ fun HearthNavHost(
             }
         }
         LaunchedEffect(inviteCode) {
-            if (inviteCode != null) navController.navigate(InviteRoute(code = inviteCode))
+            val code = inviteCode ?: return@LaunchedEffect
+            navController.navigate(InviteRoute(code = code)) { launchSingleTop = true }
+            onInviteConsumed()
         }
     }
 }

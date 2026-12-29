@@ -54,32 +54,35 @@ class HouseholdSnapshotMapper @Inject constructor(
 
     /** Replaces only business/history tables; memberships and the outbox are separate. */
     suspend fun apply(snapshot: HouseholdSnapshot) {
+        database.withTransaction { applyWithinTransaction(snapshot) }
+    }
+
+    /** Applies a snapshot inside an existing outbox transaction. */
+    suspend fun applyWithinTransaction(snapshot: HouseholdSnapshot) {
         val householdId = snapshot.household.id
-        database.withTransaction {
-            database.householdDao().insert(snapshot.household.toEntity())
-            database.memberDao().deleteByHousehold(householdId)
-            snapshot.members.forEach { database.memberDao().insert(it.toEntity()) }
-            database.expenseDao().deleteByHousehold(householdId)
-            snapshot.expenses.forEach { database.expenseDao().insert(it.toEntity()) }
-            database.recurringBillDao().deleteByHousehold(householdId)
-            snapshot.recurringBills.forEach { database.recurringBillDao().insert(it.toEntity()) }
-            database.settlementDao().deleteByHousehold(householdId)
-            snapshot.settlements.forEach { database.settlementDao().insert(it.toEntity()) }
-            database.choreDao().deleteByHousehold(householdId)
-            snapshot.chores.forEach { database.choreDao().insert(it.toEntity()) }
-            database.awayPeriodDao().deleteByHousehold(householdId)
-            snapshot.awayPeriods.forEach { database.awayPeriodDao().insert(it.toEntity()) }
-            database.choreCompletionDao().deleteByHousehold(householdId)
-            snapshot.choreCompletions.forEach { database.choreCompletionDao().insert(it.toEntity()) }
-            database.activityEventDao().deleteByHousehold(householdId)
-            snapshot.activityEvents.forEach { database.activityEventDao().insert(it.toEntity()) }
-            database.syncMetadataDao().deleteByHousehold(householdId)
-            database.syncMetadataDao().insertAll(
-                snapshot.serverTimestamps.map { (key, timestamp) ->
-                    com.hearth.core.database.entity.SyncMetadataEntity(key, householdId, timestamp)
-                },
-            )
-        }
+        database.householdDao().insert(snapshot.household.toEntity())
+        database.memberDao().deleteByHousehold(householdId)
+        snapshot.members.forEach { database.memberDao().insert(it.toEntity()) }
+        database.expenseDao().deleteByHousehold(householdId)
+        snapshot.expenses.forEach { database.expenseDao().insert(it.toEntity()) }
+        database.recurringBillDao().deleteByHousehold(householdId)
+        snapshot.recurringBills.forEach { database.recurringBillDao().insert(it.toEntity()) }
+        database.settlementDao().deleteByHousehold(householdId)
+        snapshot.settlements.forEach { database.settlementDao().insert(it.toEntity()) }
+        database.choreDao().deleteByHousehold(householdId)
+        snapshot.chores.forEach { database.choreDao().insert(it.toEntity()) }
+        database.awayPeriodDao().deleteByHousehold(householdId)
+        snapshot.awayPeriods.forEach { database.awayPeriodDao().insert(it.toEntity()) }
+        database.choreCompletionDao().deleteByHousehold(householdId)
+        snapshot.choreCompletions.forEach { database.choreCompletionDao().insert(it.toEntity()) }
+        database.activityEventDao().deleteByHousehold(householdId)
+        snapshot.activityEvents.forEach { database.activityEventDao().insert(it.toEntity()) }
+        database.syncMetadataDao().deleteByHousehold(householdId)
+        database.syncMetadataDao().insertAll(
+            snapshot.serverTimestamps.map { (key, timestamp) ->
+                com.hearth.core.database.entity.SyncMetadataEntity(key, householdId, timestamp)
+            },
+        )
     }
 
     companion object {

@@ -73,6 +73,7 @@ class MainActivity : ComponentActivity() {
                         onboardingCompleted = onboardingCompleted,
                         hasHousehold = households?.isNotEmpty(),
                         inviteCode = inviteCodeValue,
+                        onInviteConsumed = { inviteCode.value = null },
                     )
                 }
             }

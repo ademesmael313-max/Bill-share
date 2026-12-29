@@ -9,6 +9,7 @@ import com.hearth.core.database.HearthDatabase
 import com.hearth.core.database.entity.HouseholdMembershipEntity
 import com.hearth.data.firebase.FirebaseServices
 import com.hearth.data.firebase.await
+import com.hearth.domain.logic.SyncMerger
 import com.hearth.domain.logic.SyncPayloadCodec
 import com.hearth.domain.model.ActivityEvent
 import com.hearth.domain.model.Chore
@@ -19,9 +20,7 @@ import com.hearth.domain.model.HouseholdSnapshot
 import com.hearth.domain.model.Member
 import com.hearth.domain.model.MemberAway
 import com.hearth.domain.model.RecurringBill
-import com.hearth.domain.model.RemoteConflictResolution
 import com.hearth.domain.model.Settlement
-import com.hearth.domain.model.SyncPolicy
 import com.hearth.domain.model.SyncStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -99,6 +98,11 @@ class FirestoreSyncManager @Inject constructor(
         scope.launch { syncPending() }
     }
 
+    /** Loads a household immediately after a privileged invite redemption. */
+    fun refreshHousehold(householdId: String) {
+        scope.launch { refreshRemote(householdId) }
+    }
+
     private suspend fun onSignedIn(uid: String) {
         membershipListener?.remove()
         val firestore = services.firestore ?: return
@@ -145,10 +149,19 @@ class FirestoreSyncManager @Inject constructor(
             pending.forEach { mutation ->
                 if (mutation.householdId in failedHouseholds) return@forEach
                 try {
-                    uploadSnapshot(codec.decodeSnapshot(mutation.payloadJson), auth.uid)
-                    outbox.markUploaded(mutation)
-                    failedHouseholds.remove(mutation.householdId)
-                    _status.update { it.copy(lastSyncedAt = nowMillis(), lastError = null) }
+                    val firestore = services.firestore ?: return
+                    val localSnapshot = codec.decodeSnapshot(mutation.payloadJson)
+                    val baseline = outbox.baselineFor(mutation.householdId)
+                    val remoteSnapshot = fetchRemoteSnapshot(firestore, mutation.householdId)
+                    val mergedSnapshot = SyncMerger.merge(localSnapshot, baseline, remoteSnapshot)
+                    uploadSnapshot(mergedSnapshot, auth.uid)
+                    val acknowledgedSnapshot = fetchRemoteSnapshot(firestore, mutation.householdId)
+                        ?: error("Uploaded household could not be read back")
+                    val completed = outbox.markUploaded(mutation, acknowledgedSnapshot)
+                    if (completed) {
+                        failedHouseholds.remove(mutation.householdId)
+                        _status.update { it.copy(lastSyncedAt = nowMillis(), lastError = null) }
+                    }
                     refreshRemote(mutation.householdId)
                 } catch (error: Throwable) {
                     failedHouseholds += mutation.householdId
@@ -166,12 +179,11 @@ class FirestoreSyncManager @Inject constructor(
     private suspend fun uploadSnapshot(snapshot: HouseholdSnapshot, uid: String) {
         val firestore = services.firestore ?: error("Firestore is not configured")
         val householdId = snapshot.household.id
-        val actorMemberId = snapshot.members.firstOrNull { it.accountId == uid }?.id
-            ?: snapshot.members.firstOrNull()?.id
         val normalized = snapshot.copy(
             activityEvents = snapshot.activityEvents.map { event ->
-                if (event.actorUid.isBlank()) {
-                    event.copy(actorUid = "offline", actorMemberId = actorMemberId ?: event.actorMemberId)
+                if (event.actorUid.isBlank() || event.actorUid == "local") {
+                    // Never attribute a signed-out edit to the first member.
+                    event.copy(actorUid = "offline", actorMemberId = "")
                 } else event
             },
         )
@@ -220,12 +232,13 @@ class FirestoreSyncManager @Inject constructor(
         if (!membership.exists() || membership.getBoolean("active") != true) {
             throw SecurityException("Active household membership required")
         }
+        val membershipMemberId = membership.getString("memberId").orEmpty()
         database.householdMembershipDao().insert(
             HouseholdMembershipEntity(
                 id = membership.id,
                 householdId = householdId,
                 uid = uid,
-                memberId = membership.getString("memberId").orEmpty(),
+                memberId = membershipMemberId,
                 role = membership.getString("role") ?: "MEMBER",
                 active = true,
                 joinedAt = timestampMillis(membership.get("joinedAt")) ?: 0L,
@@ -233,7 +246,6 @@ class FirestoreSyncManager @Inject constructor(
                 serverUpdatedAt = timestampMillis(membership.get("serverUpdatedAt")),
             ),
         )
-
         val writes = mutableListOf<PendingWrite>()
         fun add(
             collection: String,
@@ -325,15 +337,18 @@ class FirestoreSyncManager @Inject constructor(
             val firestore = services.firestore ?: return
             val remote = fetchRemoteSnapshot(firestore, householdId) ?: return
             val local = mapper.capture(householdId)
-            val localTimestamp = local?.serverTimestamps?.values?.maxOrNull()
             val remoteTimestamp = remote.serverTimestamps.values.maxOrNull()
-            val resolution = SyncPolicy.resolveRemote(
-                localServerTimestamp = localTimestamp,
-                remoteServerTimestamp = remoteTimestamp,
-                hasPendingLocalChanges = false,
-            )
-            if (resolution == RemoteConflictResolution.APPLY_REMOTE) {
+            if (local == null) {
+                // An invite can arrive before this device has ever downloaded
+                // the household, even when timestamps are unavailable.
                 outbox.applyRemote(remote, remoteTimestamp)
+                _status.update { it.copy(lastSyncedAt = nowMillis(), lastError = null) }
+                return
+            }
+            val baseline = outbox.baselineFor(householdId)
+            val merged = SyncMerger.merge(local, baseline, remote)
+            if (merged != local) {
+                outbox.applyRemote(merged, remoteTimestamp)
                 _status.update { it.copy(lastSyncedAt = nowMillis(), lastError = null) }
             }
         } catch (error: Throwable) {

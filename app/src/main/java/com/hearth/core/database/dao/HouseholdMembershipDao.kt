@@ -19,6 +19,9 @@ interface HouseholdMembershipDao {
     @Query("SELECT * FROM household_memberships WHERE householdId = :householdId")
     suspend fun getByHousehold(householdId: String): List<HouseholdMembershipEntity>
 
+    @Query("SELECT * FROM household_memberships WHERE uid = :uid")
+    suspend fun getByUid(uid: String): List<HouseholdMembershipEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(membership: HouseholdMembershipEntity)
 

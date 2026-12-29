@@ -26,6 +26,7 @@ fun InviteScreen(
     initialCode: String? = null,
     onBack: (() -> Unit)? = null,
     onOpenAuth: (() -> Unit)? = null,
+    onRedeemed: ((String) -> Unit)? = null,
     viewModel: InviteViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -34,6 +35,18 @@ fun InviteScreen(
             // Keep the copied code editable so the recipient can correct it.
             viewModel.onCodeChange(initialCode)
         }
+    }
+    LaunchedEffect(state.authUser, state.code, initialCode) {
+        if (state.authUser != null && initialCode != null &&
+            state.code.trim() == initialCode.trim()
+        ) {
+            viewModel.redeemInviteAutomatically()
+        }
+    }
+    LaunchedEffect(state.redeemedHouseholdId) {
+        val householdId = state.redeemedHouseholdId ?: return@LaunchedEffect
+        onRedeemed?.invoke(householdId)
+        viewModel.consumeRedemption()
     }
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -58,7 +71,9 @@ fun InviteScreen(
             Text(if (state.isBusy) "Please wait…" else "Redeem invite")
         }
         if (onOpenAuth != null) {
-            TextButton(onClick = onOpenAuth) { Text("Sign in to redeem") }
+            TextButton(onClick = onOpenAuth) {
+                Text(if (state.authUser == null) "Sign in to redeem" else "Switch account")
+            }
         }
         if (householdId != null) {
             Spacer(Modifier.height(8.dp))

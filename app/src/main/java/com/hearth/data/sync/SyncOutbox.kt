@@ -83,21 +83,38 @@ class SyncOutbox @Inject constructor(
         }
     }
 
-    suspend fun markUploaded(mutation: SyncMutationEntity) {
+    suspend fun baselineFor(householdId: String): HouseholdSnapshot? =
+        database.syncStateDao().getByHousehold(householdId)?.snapshotJson?.let {
+            runCatching { codec.decodeSnapshot(it) }.getOrNull()
+        }
+
+    /**
+     * Acknowledges only the payload that was actually uploaded. If the user
+     * edited Room while the request was in flight, the new payload stays pending.
+     */
+    suspend fun markUploaded(
+        mutation: SyncMutationEntity,
+        acknowledgedSnapshot: HouseholdSnapshot = codec.decodeSnapshot(mutation.payloadJson),
+    ): Boolean {
         val snapshot = codec.decodeSnapshot(mutation.payloadJson)
         check(snapshot.household.id == mutation.householdId)
-        database.withTransaction {
+        return database.withTransaction {
             val updated = database.syncMutationDao().markUploaded(mutation.id, mutation.payloadJson)
             if (updated > 0) {
+                val previousServerTimestamp = database.syncStateDao()
+                    .getByHousehold(mutation.householdId)?.serverUpdatedAt
+                mapper.applyWithinTransaction(acknowledgedSnapshot)
                 database.syncStateDao().insert(
                     SyncStateEntity(
                         householdId = mutation.householdId,
-                        snapshotJson = mutation.payloadJson,
-                        serverUpdatedAt = database.syncStateDao().getByHousehold(mutation.householdId)?.serverUpdatedAt,
+                        snapshotJson = codec.encodeSnapshot(acknowledgedSnapshot),
+                        serverUpdatedAt = acknowledgedSnapshot.serverTimestamps.values.maxOrNull()
+                            ?: previousServerTimestamp,
                         updatedAt = nowMillis(),
                     ),
                 )
             }
+            updated > 0
         }
     }
 
@@ -129,11 +146,27 @@ class SyncOutbox @Inject constructor(
      * household records. Pending writes must not be uploaded by a deleted user.
      */
     suspend fun deleteAccountLocalData(uid: String) {
+        val memberships = database.householdMembershipDao().getByUid(uid)
+        val householdIds = memberships.map { it.householdId }.toSet()
         database.withTransaction {
-            database.syncMutationDao().discardPending()
+            householdIds.forEach { householdId ->
+                database.syncMutationDao().discardPendingForHousehold(householdId)
+            }
             database.householdMembershipDao().deleteByUid(uid)
             database.memberDao().anonymizeAccount(uid)
             database.activityEventDao().anonymizeActor(uid)
+            householdIds.forEach { householdId ->
+                val snapshot = mapper.capture(householdId) ?: return@forEach
+                val previous = database.syncStateDao().getByHousehold(householdId)
+                database.syncStateDao().insert(
+                    SyncStateEntity(
+                        householdId = householdId,
+                        snapshotJson = codec.encodeSnapshot(snapshot),
+                        serverUpdatedAt = previous?.serverUpdatedAt,
+                        updatedAt = nowMillis(),
+                    ),
+                )
+            }
         }
     }
 
@@ -158,14 +191,17 @@ class SyncOutbox @Inject constructor(
         }
     }
 
-    private fun actorFor(snapshot: HouseholdSnapshot): Pair<String, String> {
-        val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull() ?: "local"
-        val member = snapshot.members.firstOrNull { it.accountId == uid }
-            ?: snapshot.members.firstOrNull()
-        return uid to (member?.id ?: "unassigned")
+    private suspend fun actorFor(snapshot: HouseholdSnapshot): Pair<String, String> {
+        val uid = runCatching { FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
+            ?: return "" to ""
+        val membership = database.householdMembershipDao()
+            .getByHouseholdAndUid(snapshot.household.id, uid)
+        val member = snapshot.members.firstOrNull { it.id == membership?.memberId }
+            ?: snapshot.members.firstOrNull { it.accountId == uid }
+        return uid to (member?.id.orEmpty())
     }
 
-    private fun activityDelta(
+    private suspend fun activityDelta(
         before: HouseholdSnapshot?,
         after: HouseholdSnapshot,
         actor: Pair<String, String>,

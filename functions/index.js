@@ -146,6 +146,12 @@ exports.redeemInvite = functions.https.onCall(async (data, context) => {
     const householdRef = db.collection('households').doc(householdId);
     const memberQuery = db.collection('members').where('householdId', '==', householdId);
     const memberSnapshot = await transaction.get(memberQuery);
+    const householdMembersSnapshot = await transaction.get(
+      db.collection('householdMembers').where('householdId', '==', householdId),
+    );
+    const claimedMemberIds = new Set(
+      householdMembersSnapshot.docs.map((document) => document.data().memberId).filter(Boolean),
+    );
     const memberRefForMembership = membershipRef(auth.uid, householdId);
     const existingMembership = await transaction.get(memberRefForMembership);
     const household = await transaction.get(householdRef);
@@ -158,7 +164,8 @@ exports.redeemInvite = functions.https.onCall(async (data, context) => {
 
     const placeholder = memberSnapshot.docs.find((document) => {
       const member = document.data();
-      return !member.accountId && !member.deletedAt;
+      return !member.accountId && !member.deletedAt && !member.archivedAt
+        && !claimedMemberIds.has(document.id);
     });
     const memberRef = placeholder ? placeholder.ref : db.collection('members').doc();
     const now = Date.now();
@@ -236,7 +243,7 @@ exports.leaveHousehold = functions.https.onCall(async (data, context) => {
       leftAt: FieldValue.serverTimestamp(),
       serverUpdatedAt: FieldValue.serverTimestamp(),
     });
-    if (memberRef && member?.exists) {
+    if (memberRef && member?.exists && member.data().householdId === householdId) {
       const old = member.data();
       const parsed = old.dataJson ? JSON.parse(old.dataJson) : old;
       const departedId = 'departed-' + crypto.createHash('sha256').update(auth.uid).digest('hex').slice(0, 16);
@@ -281,7 +288,7 @@ exports.deleteAccount = functions.https.onCall(async (_data, context) => {
     const member = memberRef ? await memberRef.get() : null;
     const activity = await db.collection('activity').where('householdId', '==', householdId).get();
     const batch = db.batch();
-    if (memberRef && member?.exists) {
+    if (memberRef && member?.exists && member.data().householdId === householdId) {
       const old = member.data();
       const parsed = old.dataJson ? JSON.parse(old.dataJson) : old;
       const updated = {
@@ -302,9 +309,10 @@ exports.deleteAccount = functions.https.onCall(async (_data, context) => {
         serverUpdatedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
     }
-    activity.docs.filter((document) => document.data().actorUid === uid).forEach((document) => {
+    activity.docs.forEach((document) => {
       const old = document.data();
       const parsed = old.dataJson ? JSON.parse(old.dataJson) : old;
+      if (old.actorUid !== uid && parsed.actorUid !== uid) return;
       const summary = `Former member ${String(old.action || 'updated').toLowerCase()} ${String(old.entityType || 'record').toLowerCase()}`;
       batch.set(document.ref, {
         actorUid: 'deleted-user',
