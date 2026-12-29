@@ -1,9 +1,12 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * A household with members sharing expenses and chores.
  * Every record has a UUID, createdAt, updatedAt and deletedAt (soft delete).
  */
+@Serializable
 data class Household(
     val id: String,
     val name: String,

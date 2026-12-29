@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.core.content.ContextCompat
 import com.hearth.core.common.nowMillis
+import com.hearth.data.sync.FirestoreSyncManager
 import com.hearth.core.design.theme.HearthTheme
 import com.hearth.domain.repository.HouseholdRepository
 import com.hearth.domain.repository.SettingsRepository
@@ -26,11 +27,14 @@ import com.hearth.navigation.HearthNavHost
 import com.hearth.worker.ReminderWorker
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+
+    private val inviteCode = MutableStateFlow<String?>(null)
 
     @Inject
     lateinit var settingsRepository: SettingsRepository
@@ -38,10 +42,15 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var householdRepository: HouseholdRepository
 
+    @Inject
+    lateinit var syncManager: FirestoreSyncManager
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleChoreDoneIntent()
+        handleInviteIntent(intent)
         reconcileReminderWork()
+        syncManager.start()
         enableEdgeToEdge()
         setContent {
             val themeMode by settingsRepository.observeThemeMode()
@@ -52,6 +61,7 @@ class MainActivity : ComponentActivity() {
                 .collectAsStateWithLifecycle(initialValue = null)
             val households by householdRepository.observeHouseholds()
                 .collectAsStateWithLifecycle(initialValue = null)
+            val inviteCodeValue by inviteCode.collectAsStateWithLifecycle(initialValue = null)
 
             HearthTheme(themeMode = themeMode, useDynamicColor = dynamicColor) {
                 Box(
@@ -62,16 +72,28 @@ class MainActivity : ComponentActivity() {
                     HearthNavHost(
                         onboardingCompleted = onboardingCompleted,
                         hasHousehold = households?.isNotEmpty(),
+                        inviteCode = inviteCodeValue,
                     )
                 }
             }
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::syncManager.isInitialized) syncManager.syncNow()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleChoreDoneIntent()
+        handleInviteIntent(intent)
+    }
+
+    private fun handleInviteIntent(intent: Intent) {
+        val code = intent.data?.getQueryParameter("code")?.takeIf { it.isNotBlank() } ?: return
+        inviteCode.value = code
     }
 
     private fun handleChoreDoneIntent() {

@@ -1,10 +1,13 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * A shared expense. [amountMinor] is in minor units, never Float/Double.
  * [splitMemberIds] and [splitAmountsMinor] use the same stable member order.
  * Empty [splitAmountsMinor] denotes a legacy equal-split row.
  */
+@Serializable
 data class Expense(
     val id: String,
     val householdId: String,

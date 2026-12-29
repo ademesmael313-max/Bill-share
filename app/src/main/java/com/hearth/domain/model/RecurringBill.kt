@@ -1,9 +1,12 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * A recurring expense template. Generated occurrences are separate Expense
  * rows with deterministic recurrence keys, so reopening the app is idempotent.
  */
+@Serializable
 data class RecurringBill(
     val id: String,
     val householdId: String,

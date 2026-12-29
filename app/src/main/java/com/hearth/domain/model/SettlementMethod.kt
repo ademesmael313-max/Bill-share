@@ -1,6 +1,9 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
 /** Methods available when recording a settle-up payment. */
+@Serializable
 enum class SettlementMethod(val code: String) {
     CASH("cash"),
     BANK_TRANSFER("bank_transfer"),

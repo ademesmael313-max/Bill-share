@@ -17,6 +17,9 @@ interface ExpenseDao {
     @Query("SELECT * FROM expenses WHERE householdId = :householdId AND deletedAt IS NULL")
     suspend fun getByHousehold(householdId: String): List<ExpenseEntity>
 
+    @Query("SELECT * FROM expenses WHERE householdId = :householdId")
+    suspend fun getAllByHousehold(householdId: String): List<ExpenseEntity>
+
     @Query("SELECT * FROM expenses WHERE id = :id")
     suspend fun getById(id: String): ExpenseEntity?
 
@@ -35,4 +38,7 @@ interface ExpenseDao {
 
     @Query("UPDATE expenses SET deletedAt = NULL, updatedAt = :updatedAt WHERE id = :id")
     suspend fun restore(id: String, updatedAt: Long)
+
+    @Query("DELETE FROM expenses WHERE householdId = :householdId")
+    suspend fun deleteByHousehold(householdId: String)
 }

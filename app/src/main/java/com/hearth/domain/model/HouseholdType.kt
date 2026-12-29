@@ -1,6 +1,9 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
 /** The kind of household sharing bills and chores. */
+@Serializable
 enum class HouseholdType {
     ROOMMATES,
     FAMILY;

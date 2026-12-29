@@ -27,4 +27,7 @@ interface SettlementDao {
 
     @Update
     suspend fun update(settlement: SettlementEntity)
+
+    @Query("DELETE FROM settlements WHERE householdId = :householdId")
+    suspend fun deleteByHousehold(householdId: String)
 }

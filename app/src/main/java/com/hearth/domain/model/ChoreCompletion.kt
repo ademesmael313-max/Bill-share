@@ -1,5 +1,8 @@
 package com.hearth.domain.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 enum class ChoreCompletionType {
     DONE,
     SKIPPED,
@@ -10,6 +13,7 @@ enum class ChoreCompletionType {
  * performed the chore, which can differ from the person assigned the turn.
  * For [SKIPPED], it identifies the person whose turn was skipped.
  */
+@Serializable
 data class ChoreCompletion(
     val id: String,
     val choreId: String,

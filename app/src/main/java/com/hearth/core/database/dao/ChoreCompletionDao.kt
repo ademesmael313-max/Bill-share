@@ -21,4 +21,7 @@ interface ChoreCompletionDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(completion: ChoreCompletionEntity)
+
+    @Query("DELETE FROM chore_completions WHERE householdId = :householdId")
+    suspend fun deleteByHousehold(householdId: String)
 }

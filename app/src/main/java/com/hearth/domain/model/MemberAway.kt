@@ -1,10 +1,12 @@
 package com.hearth.domain.model
 
 import java.time.Instant
+import kotlinx.serialization.Serializable
 import java.time.LocalDate
 import java.time.ZoneOffset
 
 /** An inclusive calendar-date range during which a household member is away. */
+@Serializable
 data class MemberAway(
     val id: String,
     val householdId: String,
