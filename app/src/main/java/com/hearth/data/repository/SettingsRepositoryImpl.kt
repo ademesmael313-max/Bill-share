@@ -30,6 +30,13 @@ class SettingsRepositoryImpl @Inject constructor(
         dataStore.edit { prefs -> prefs[KEY_THEME_MODE] = mode.name }
     }
 
+    override fun observeDynamicColor(): Flow<Boolean> =
+        dataStore.data.map { prefs -> prefs[KEY_DYNAMIC_COLOR] ?: false }
+
+    override suspend fun setDynamicColor(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[KEY_DYNAMIC_COLOR] = enabled }
+    }
+
     override fun observeOnboardingCompleted(): Flow<Boolean> =
         dataStore.data.map { prefs -> prefs[KEY_ONBOARDING_COMPLETED] ?: false }
 
@@ -49,6 +56,7 @@ class SettingsRepositoryImpl @Inject constructor(
 
     private companion object {
         val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
+        val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val KEY_ACTIVE_HOUSEHOLD_ID = stringPreferencesKey("active_household_id")
     }

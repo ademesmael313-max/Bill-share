@@ -15,6 +15,10 @@ interface SettingsRepository {
 
     suspend fun setThemeMode(mode: ThemeMode)
 
+    fun observeDynamicColor(): Flow<Boolean>
+
+    suspend fun setDynamicColor(enabled: Boolean)
+
     fun observeOnboardingCompleted(): Flow<Boolean>
 
     suspend fun setOnboardingCompleted(completed: Boolean)

@@ -3,7 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <application
-        android:name=".HearthApp"
+        android:name="com.hearth.HearthApp"
+        android:enableOnBackInvokedCallback="true"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -14,7 +15,7 @@
         android:theme="@style/Theme.Hearth">
 
         <activity
-            android:name=".MainActivity"
+            android:name="com.hearth.MainActivity"
             android:exported="true"
             android:theme="@style/Theme.Hearth">
             <intent-filter>

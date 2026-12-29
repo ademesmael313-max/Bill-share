@@ -8,12 +8,16 @@ settle-up log, and recurring chores with automatic rotation.
 features. Premium (Phase 7) adds additional households and exportable
 PDF/CSV reports.
 
-## Phase 1 — Foundation, domain and design scaffold (this phase)
+## Phase 1 — Foundation and design system (this phase)
 
 Phase 1 delivers a runnable app shell with the full architecture, data layer,
-design system and read-only screens. Expense creation, settle-up actions and
-chore completion UI arrive in later phases; Firebase Auth/Firestore (Phase 6)
-and Google Play Billing (Phase 7) are intentionally **not** included yet.
+design system, bottom navigation and a debug component gallery. Expense
+creation, settle-up actions and chore completion UI arrive in later phases;
+Firebase Auth/Firestore (Phase 6) and Google Play Billing (Phase 7) are
+intentionally **not** included yet.
+
+Done when: the app launches, all four tabs switch smoothly, and the gallery
+looks correct in light and dark mode.
 
 ### What was built
 
@@ -34,23 +38,43 @@ and Google Play Billing (Phase 7) are intentionally **not** included yet.
   `ChoreRotation` (wraps in rotation order; `nextDueAt = completedAt +
   frequencyDays`).
 - **Data:** Room (`HearthDatabase`, 5 entities, 5 DAOs, `Converters`) as the
-  local source of truth; DataStore preferences for theme, onboarding flag and
-  active household. Repository implementations map entities ↔ domain models.
+  local source of truth; DataStore preferences for theme, dynamic color,
+  onboarding flag and active household. Repository implementations map
+  entities ↔ domain models.
 - **DI:** Hilt modules for dispatchers, database/DataStore, and repository
   bindings. `HearthApp` schedules a daily `ReminderWorker` (WorkManager).
-- **Navigation:** Type-safe routes (`OnboardingRoute`, `HomeRoute`,
-  `SettingsRoute`, `HouseholdRoute(householdId)`) via Navigation Compose +
-  kotlinx.serialization. Start destination is Onboarding until a household
-  exists, then Home.
+- **Navigation:** Type-safe routes (`OnboardingRoute`, `MainShellRoute`,
+  `HomeRoute`, `BillsRoute`, `ChoresRoute`, `SettingsRoute`,
+  `GalleryRoute` (debug), `HouseholdRoute(householdId)`) via Navigation
+  Compose + kotlinx.serialization.
+  Start destination is Onboarding until a household exists, then the main
+  shell. Bottom navigation (Home, Bills, Chores, Settings) with animated
+  selected icons and smooth fade transitions; household detail slides in.
+  Edge-to-edge (`enableEdgeToEdge`) and predictive back
+  (`android:enableOnBackInvokedCallback`).
 - **Screens (MVVM/UDF, immutable UiState + StateFlow):**
   - Onboarding: create household (name + currency picker) and first member.
   - Home: total spent, per-member balances, members row, chores list.
+  - Bills / Chores: Phase 1 placeholders showing the shared `EmptyState`.
   - Household: member list, add/remove members, currency display.
-  - Settings: theme (System/Light/Dark), active household, about/version.
+  - Settings: theme (System/Light/Dark), dynamic-color toggle, active
+    household, about/version, and (debug only) component-gallery entry.
   - All screens include loading, empty and error states and `@Preview`s.
     All user-facing text lives in `strings.xml`.
-- **Design:** Warm clay/sage/honey palette, dynamic color intentionally off,
-  light + dark themes, generous spacing, deterministic member avatar tints.
+- **Design system:**
+  - Palette: warm off-white background, deep teal primary, coral accent,
+    sage for "you are owed", amber-red for "you owe"; matching dark palette.
+    Optional dynamic-color (Material You) toggle in Settings.
+  - Type: Nunito (friendly display) + Inter (readable body), bundled in
+    `res/font`; money uses tabular figures (`tnum`).
+  - Tokens: spacing (4dp grid), corner radius, elevation, and motion.
+  - Motion (`core/design/Motion.kt`): quick / standard / expressive spring
+    and easing specs; respects the system "remove animations" setting.
+  - Components: `HearthCard`, `PrimaryButton`, `MemberAvatar`,
+    `AvatarStack`, `AnimatedMoneyText`, `BalanceChip`, `EmptyState`
+    (animated Canvas illustration), `SkeletonLoader`.
+  - Debug-only gallery (`feature/gallery/`): every component in one screen
+    for light/dark verification (Settings → Component gallery).
 
 ### Project structure
 
@@ -60,15 +84,17 @@ app/src/main/java/com/hearth/
 ├── core/
 │   ├── common/       Result, dispatchers, ids/time
 │   ├── database/     HearthDatabase, Converters, dao/, entity/
-│   └── design/       theme/ (Color, Type, Theme), component/
+│   └── design/       Motion.kt, theme/ (Color, Type, Theme, Shape, Spacing),
+│                     component/ (HearthCard, PrimaryButton, MemberAvatar, …)
 ├── data/repository/  HouseholdRepositoryImpl, SettingsRepositoryImpl
 ├── di/               DispatchersModule, DatabaseModule, RepositoryModule
 ├── domain/
 │   ├── model/        Money, CurrencyCode, Household, Member, Expense, …
 │   ├── logic/        SplitCalculator, BalanceCalculator, ChoreRotation
 │   └── repository/   HouseholdRepository, SettingsRepository (interfaces)
-├── feature/          onboarding/, home/, household/, settings/
-├── navigation/       Routes, HearthNavHost
+├── feature/          onboarding/, home/, bills/, chores/, household/,
+│                     settings/, gallery/ (debug only)
+├── navigation/       Routes, HearthNavHost, MainShell
 └── worker/           ReminderWorker
 app/src/test/java/com/hearth/domain/  Unit tests for logic + Money
 ```
@@ -94,12 +120,15 @@ Home (balances/members/chores), Household (manage members) and Settings
    handling, balance signs, soft-delete filtering, rotation wrap-around and
    money formatting.
 2. **Manual:** launch the app → onboarding creates a household + first member
-   → Home shows total spent and balances → Household screen adds/removes
-   members → Settings switches System/Light/Dark theme (persists across
-   restarts via DataStore).
+   → all four bottom-nav tabs switch smoothly → Household screen adds/removes
+   members → Settings switches System/Light/Dark theme and dynamic color
+   (persists across restarts via DataStore) → in debug builds, open
+   Settings → Component gallery and verify every component in light and dark
+   mode (toggle theme in Settings).
 3. **Previews:** open `HomeScreen.kt`, `HouseholdScreen.kt`,
-   `SettingsScreen.kt` or `OnboardingScreen.kt` in Android Studio and use the
-   Compose Preview pane (light/dark).
+   `SettingsScreen.kt`, `OnboardingScreen.kt` or `GalleryScreen.kt` in Android
+   Studio and use the Compose Preview pane. The gallery includes explicit
+   light and dark previews.
 
 ### Assumptions
 

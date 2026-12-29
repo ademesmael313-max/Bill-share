@@ -7,6 +7,7 @@ import com.hearth.domain.repository.ThemeMode
 data class SettingsUiState(
     val isLoading: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = false,
     val households: List<Household> = emptyList(),
     val activeHouseholdId: String? = null,
 ) {
