@@ -6,7 +6,7 @@ import com.hearth.domain.model.Household
 import com.hearth.domain.model.Member
 
 /** User-facing error kinds; the screen maps these to strings.xml. */
-enum class HouseholdError { EMPTY_NAME, GENERIC, BALANCE_NOT_ZERO }
+enum class HouseholdError { EMPTY_NAME, GENERIC, BALANCE_NOT_ZERO, RECURRING_BILLS }
 
 /** Immutable UI state for the household / members screen. */
 data class HouseholdUiState(

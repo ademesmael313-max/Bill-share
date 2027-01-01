@@ -18,6 +18,7 @@ import com.hearth.core.database.entity.SettlementEntity
 import com.hearth.domain.logic.BalanceCalculator
 import com.hearth.domain.logic.ChoreRotation
 import com.hearth.domain.logic.RecurrenceCalculator
+import com.hearth.domain.logic.RecurringBillGenerator
 import com.hearth.domain.logic.SplitCalculator
 import com.hearth.domain.model.Balance
 import com.hearth.domain.model.Chore
@@ -30,6 +31,7 @@ import com.hearth.domain.model.HouseholdType
 import com.hearth.domain.model.Member
 import com.hearth.domain.model.MemberBalanceNotZeroException
 import com.hearth.domain.model.MemberColors
+import com.hearth.domain.model.MemberRecurringBillException
 import com.hearth.domain.model.RecurrenceFrequency
 import com.hearth.domain.model.RecurringBill
 import com.hearth.domain.model.SplitMode
@@ -43,6 +45,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
+import java.time.ZoneId
 
 /** Room-backed implementation. Room is the local source of truth. */
 @Singleton
@@ -200,6 +203,7 @@ class HouseholdRepositoryImpl @Inject constructor(
         database.withTransaction {
             val entity = database.memberDao().getById(memberId)
                 ?: error("Member not found: $memberId")
+            requireNoRecurringBillConflicts(entity)
             requireSettled(entity)
             val now = nowMillis()
             database.memberDao().update(
@@ -232,6 +236,7 @@ class HouseholdRepositoryImpl @Inject constructor(
         database.withTransaction {
             val entity = database.memberDao().getById(memberId)
                 ?: error("Member not found: $memberId")
+            requireNoRecurringBillConflicts(entity)
             requireSettled(entity)
             val now = nowMillis()
             database.memberDao().update(
@@ -308,63 +313,111 @@ class HouseholdRepositoryImpl @Inject constructor(
                     currencyCode = normalized.currencyCode,
                     paidByMemberId = normalized.paidByMemberId,
                     splitMemberIds = normalized.splitMemberIds,
+                    requireActiveMembers = true,
                 )
                 database.recurringBillDao().insert(normalized.toEntity())
             }
             normalized
         }
 
+    override suspend fun updateRecurringBill(bill: RecurringBill): Result<RecurringBill> =
+        runCatchingResult {
+            val normalized = bill.normalizedForStorage()
+            val updated = database.withTransaction {
+                val existing = database.recurringBillDao().getById(normalized.id)
+                    ?: error("Recurring bill not found: ${normalized.id}")
+                require(existing.householdId == normalized.householdId) {
+                    "A recurring bill cannot be moved to another household"
+                }
+                require(existing.deletedAt == null) { "Recurring bill has been removed" }
+                val updated = normalized.copy(
+                    createdAt = existing.createdAt,
+                    deletedAt = existing.deletedAt,
+                    stoppedAt = existing.stoppedAt,
+                    updatedAt = nowMillis(),
+                )
+                validateFinancialRecord(
+                    householdId = updated.householdId,
+                    currencyCode = updated.currencyCode,
+                    paidByMemberId = updated.paidByMemberId,
+                    splitMemberIds = updated.splitMemberIds,
+                    requireActiveMembers = true,
+                )
+                database.recurringBillDao().update(updated.toEntity())
+                updated
+            }
+            updated
+        }
+
+    override suspend fun stopRecurringBill(recurringBillId: String): Result<Unit> =
+        runCatchingResult {
+            database.withTransaction {
+                val entity = database.recurringBillDao().getById(recurringBillId)
+                    ?: error("Recurring bill not found: $recurringBillId")
+                require(entity.deletedAt == null) { "Recurring bill has been removed" }
+                if (entity.stoppedAt == null) {
+                    val now = nowMillis()
+                    database.recurringBillDao().update(
+                        entity.copy(stoppedAt = now, updatedAt = now),
+                    )
+                }
+            }
+            Unit
+        }
+
+    override suspend fun deleteRecurringBill(recurringBillId: String): Result<Unit> =
+        runCatchingResult {
+            database.withTransaction {
+                val entity = database.recurringBillDao().getById(recurringBillId)
+                    ?: error("Recurring bill not found: $recurringBillId")
+                require(entity.deletedAt == null) { "Recurring bill has already been removed" }
+                val now = nowMillis()
+                database.recurringBillDao().update(
+                    entity.copy(deletedAt = now, updatedAt = now),
+                )
+            }
+            Unit
+        }
+
     override suspend fun syncRecurringBills(
         householdId: String,
         nowEpochMillis: Long,
+        timeZone: ZoneId,
     ): Result<Unit> = runCatchingResult {
         database.withTransaction {
-            val today = RecurrenceCalculator.fromEpochMillis(nowEpochMillis)
+            val today = RecurrenceCalculator.dateInZone(nowEpochMillis, timeZone)
+            val activeMemberIds = database.memberDao().getActiveByHousehold(householdId)
+                .map { it.id }
+                .toSet()
             val bills = database.recurringBillDao().getActiveByHousehold(householdId)
             bills.forEach { entity ->
                 val bill = entity.toDomain().normalizedForStorage()
-                var nextDueAt = bill.nextDueAt
-                var guard = 0
-                while (RecurrenceCalculator.fromEpochMillis(nextDueAt) <= today) {
-                    val occurrenceDate = RecurrenceCalculator.fromEpochMillis(nextDueAt)
-                    val recurrenceKey = RecurrenceCalculator.recurrenceKey(bill.id, nextDueAt)
-                    val expense = Expense(
-                        id = newId(),
-                        householdId = bill.householdId,
-                        title = bill.title,
-                        amountMinor = bill.amountMinor,
-                        currencyCode = bill.currencyCode,
-                        paidByMemberId = bill.paidByMemberId,
-                        splitMemberIds = bill.splitMemberIds,
-                        splitAmountsMinor = bill.splitAmountsMinor,
-                        splitMode = bill.splitMode,
-                        category = bill.category,
-                        note = bill.note,
-                        dateEpochMillis = RecurrenceCalculator.toEpochMillis(occurrenceDate),
-                        createdAt = nowEpochMillis,
-                        updatedAt = nowEpochMillis,
-                        recurrenceKey = recurrenceKey,
-                    )
+                val generation = RecurringBillGenerator.generate(
+                    bill = bill,
+                    today = today,
+                    nowEpochMillis = nowEpochMillis,
+                    activeMemberIds = activeMemberIds,
+                )
+                // An invalid legacy/remote template stays due for editing; it
+                // must not block valid templates or charge an inactive member.
+                if (generation.skippedForInactiveMember) return@forEach
+                generation.expenses.forEach { expense ->
                     val normalizedExpense = expense.normalizedForStorage()
                     validateFinancialRecord(
                         householdId = normalizedExpense.householdId,
                         currencyCode = normalizedExpense.currencyCode,
                         paidByMemberId = normalizedExpense.paidByMemberId,
                         splitMemberIds = normalizedExpense.splitMemberIds,
+                        requireActiveMembers = true,
                     )
                     database.expenseDao().insertIgnore(normalizedExpense.toEntity())
-                    nextDueAt = RecurrenceCalculator.nextOccurrence(
-                        startDateEpochMillis = bill.startDateEpochMillis,
-                        previousOccurrenceEpochMillis = nextDueAt,
-                        frequency = bill.frequency,
-                        customIntervalDays = bill.customIntervalDays,
-                    )
-                    guard += 1
-                    require(guard <= 10_000) { "Recurring bill generated too many occurrences" }
                 }
-                if (nextDueAt != bill.nextDueAt) {
+                if (generation.nextDueAt != bill.nextDueAt) {
                     database.recurringBillDao().update(
-                        entity.copy(nextDueAt = nextDueAt, updatedAt = nowEpochMillis),
+                        entity.copy(
+                            nextDueAt = generation.nextDueAt,
+                            updatedAt = nowEpochMillis,
+                        ),
                     )
                 }
             }
@@ -657,6 +710,19 @@ class HouseholdRepositoryImpl @Inject constructor(
         )
     }
 
+    /** Active templates must be updated or stopped before a member leaves. */
+    private suspend fun requireNoRecurringBillConflicts(member: MemberEntity) {
+        val conflictingBillIds = database.recurringBillDao().getAllByHousehold(member.householdId)
+            .filter { bill ->
+                bill.deletedAt == null && bill.stoppedAt == null &&
+                    (bill.paidByMemberId == member.id || member.id in bill.splitMemberIdsCsv.csvToList())
+            }
+            .map { it.id }
+        if (conflictingBillIds.isNotEmpty()) {
+            throw MemberRecurringBillException(member.id, conflictingBillIds)
+        }
+    }
+
     /**
      * Calculates a member's current balance from all active household records.
      * The check and subsequent update run in one Room transaction.
@@ -744,6 +810,7 @@ class HouseholdRepositoryImpl @Inject constructor(
         currencyCode: CurrencyCode,
         paidByMemberId: String,
         splitMemberIds: List<String>,
+        requireActiveMembers: Boolean = false,
     ) {
         val household = database.householdDao().getById(householdId)
             ?: error("Household not found: $householdId")
@@ -751,10 +818,25 @@ class HouseholdRepositoryImpl @Inject constructor(
             "Expense currency must match the household currency"
         }
         require(paidByMemberId.isNotBlank()) { "Select a payer" }
-        val memberIds = database.memberDao().getFinancialByHousehold(householdId).map { it.id }.toSet()
-        require(paidByMemberId in memberIds) { "Payer is not in this household" }
+        val members = if (requireActiveMembers) {
+            database.memberDao().getActiveByHousehold(householdId)
+        } else {
+            database.memberDao().getFinancialByHousehold(householdId)
+        }
+        val memberIds = members.map { it.id }.toSet()
+        require(paidByMemberId in memberIds) {
+            if (requireActiveMembers) {
+                "Payer is not an active household member"
+            } else {
+                "Payer is not in this household"
+            }
+        }
         require(splitMemberIds.all { it in memberIds }) {
-            "Every participant must belong to this household"
+            if (requireActiveMembers) {
+                "Every participant must be an active household member"
+            } else {
+                "Every participant must belong to this household"
+            }
         }
     }
 
@@ -886,6 +968,7 @@ class HouseholdRepositoryImpl @Inject constructor(
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        stoppedAt = stoppedAt,
     )
 
     private fun RecurringBill.toEntity() = RecurringBillEntity(
@@ -907,6 +990,7 @@ class HouseholdRepositoryImpl @Inject constructor(
         createdAt = createdAt,
         updatedAt = updatedAt,
         deletedAt = deletedAt,
+        stoppedAt = stoppedAt,
     )
 
     private fun SettlementEntity.toDomain() = Settlement(

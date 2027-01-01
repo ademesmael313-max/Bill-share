@@ -505,7 +505,10 @@ class FirestoreSyncManager @Inject constructor(
         normalized.recurringBills.forEach { bill ->
             add(
                 "recurringBills", bill.id, codec.encode(bill, RecurringBill.serializer()),
-                mapOf("deletedAt" to bill.deletedAt),
+                mapOf(
+                    "deletedAt" to bill.deletedAt,
+                    "stoppedAt" to bill.stoppedAt,
+                ),
             )
         }
         normalized.settlements.forEach { settlement ->

@@ -196,6 +196,7 @@ private fun RecurringBillEntity.toDomain() = RecurringBill(
     createdAt = createdAt,
     updatedAt = updatedAt,
     deletedAt = deletedAt,
+    stoppedAt = stoppedAt,
 )
 
 private fun RecurringBill.toEntity() = RecurringBillEntity(
@@ -217,6 +218,7 @@ private fun RecurringBill.toEntity() = RecurringBillEntity(
     createdAt = createdAt,
     updatedAt = updatedAt,
     deletedAt = deletedAt,
+    stoppedAt = stoppedAt,
 )
 
 private fun SettlementEntity.toDomain() = Settlement(

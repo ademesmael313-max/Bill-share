@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hearth.core.common.Result
 import com.hearth.domain.model.MemberBalanceNotZeroException
+import com.hearth.domain.model.MemberRecurringBillException
 import com.hearth.domain.repository.HouseholdRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -157,14 +158,19 @@ class HouseholdViewModel @Inject constructor(
                 is Result.Success -> _uiState.update { it.copy(busyMemberId = null) }
                 is Result.Failure -> _uiState.update {
                     val balanceError = result.cause is MemberBalanceNotZeroException
+                    val recurringBillError = result.cause is MemberRecurringBillException
                     it.copy(
                         busyMemberId = null,
-                        error = if (balanceError) {
-                            HouseholdError.BALANCE_NOT_ZERO
-                        } else {
-                            HouseholdError.GENERIC
+                        error = when {
+                            balanceError -> HouseholdError.BALANCE_NOT_ZERO
+                            recurringBillError -> HouseholdError.RECURRING_BILLS
+                            else -> HouseholdError.GENERIC
                         },
-                        genericErrorMessage = if (balanceError) null else result.message,
+                        genericErrorMessage = if (balanceError || recurringBillError) {
+                            null
+                        } else {
+                            result.message
+                        },
                     )
                 }
             }

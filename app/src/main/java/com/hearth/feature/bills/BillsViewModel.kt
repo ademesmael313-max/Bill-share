@@ -29,7 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDate
-import java.time.ZoneOffset
+import java.time.ZoneId
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -55,7 +55,11 @@ class BillsViewModel @Inject constructor(
                         flowOf(BillsUiState(isLoading = false))
                     } else {
                         // This is deliberately idempotent: it also runs after process restart.
-                        householdRepository.syncRecurringBills(household.id, nowMillis())
+                        householdRepository.syncRecurringBills(
+                            household.id,
+                            nowMillis(),
+                            ZoneId.systemDefault(),
+                        )
                         combine(
                             householdRepository.observeMembers(household.id),
                             householdRepository.observeExpenses(household.id),
@@ -110,7 +114,7 @@ class BillsViewModel @Inject constructor(
     fun openCreate() {
         val state = _uiState.value
         val members = state.members
-        val today = LocalDate.now(ZoneOffset.UTC)
+        val today = RecurrenceCalculator.dateInZone(nowMillis(), ZoneId.systemDefault())
         val dateMillis = RecurrenceCalculator.toEpochMillis(today)
         val draft = ExpenseDraft(
             payerId = members.firstOrNull()?.id.orEmpty(),
@@ -125,6 +129,7 @@ class BillsViewModel @Inject constructor(
             it.copy(
                 editorOpen = true,
                 editingExpenseId = null,
+                editingRecurringBillId = null,
                 selectedExpenseId = null,
                 draft = draft,
                 errorMessage = null,
@@ -133,6 +138,51 @@ class BillsViewModel @Inject constructor(
     }
 
     fun openEdit(expense: Expense) {
+        openExpenseEditor(
+            expense = expense,
+            editingExpenseId = expense.id,
+            editingRecurringBillId = null,
+            recurrenceEnabled = false,
+            recurrenceFrequency = RecurrenceFrequency.WEEKLY,
+            customIntervalDays = "30",
+        )
+    }
+
+    fun openEditRecurringBill(bill: RecurringBill) {
+        val expense = Expense(
+            id = bill.id,
+            householdId = bill.householdId,
+            title = bill.title,
+            amountMinor = bill.amountMinor,
+            currencyCode = bill.currencyCode,
+            paidByMemberId = bill.paidByMemberId,
+            splitMemberIds = bill.splitMemberIds,
+            splitAmountsMinor = bill.splitAmountsMinor,
+            splitMode = bill.splitMode,
+            category = bill.category,
+            note = bill.note,
+            dateEpochMillis = bill.nextDueAt,
+            createdAt = bill.createdAt,
+            updatedAt = bill.updatedAt,
+        )
+        openExpenseEditor(
+            expense = expense,
+            editingExpenseId = null,
+            editingRecurringBillId = bill.id,
+            recurrenceEnabled = true,
+            recurrenceFrequency = bill.frequency,
+            customIntervalDays = bill.customIntervalDays?.toString() ?: "30",
+        )
+    }
+
+    private fun openExpenseEditor(
+        expense: Expense,
+        editingExpenseId: String?,
+        editingRecurringBillId: String?,
+        recurrenceEnabled: Boolean,
+        recurrenceFrequency: RecurrenceFrequency,
+        customIntervalDays: String,
+    ) {
         val currency = currency()
         val shares = expense.exactShares()
         val exactTexts = shares.map {
@@ -166,12 +216,15 @@ class BillsViewModel @Inject constructor(
             exactAmountTexts = exactTexts,
             percentageTexts = defaultPercentages(shares.size),
             shareTexts = shareTexts,
-            recurrenceEnabled = false,
+            recurrenceEnabled = recurrenceEnabled,
+            recurrenceFrequency = recurrenceFrequency,
+            customIntervalDays = customIntervalDays,
         )
         _uiState.update {
             it.copy(
                 editorOpen = true,
-                editingExpenseId = expense.id,
+                editingExpenseId = editingExpenseId,
+                editingRecurringBillId = editingRecurringBillId,
                 selectedExpenseId = null,
                 draft = draft,
                 errorMessage = null,
@@ -181,7 +234,13 @@ class BillsViewModel @Inject constructor(
 
     fun closeEditor() {
         _uiState.update {
-            it.copy(editorOpen = false, editingExpenseId = null, draft = ExpenseDraft(), errorMessage = null)
+            it.copy(
+                editorOpen = false,
+                editingExpenseId = null,
+                editingRecurringBillId = null,
+                draft = ExpenseDraft(),
+                errorMessage = null,
+            )
         }
     }
 
@@ -322,6 +381,13 @@ class BillsViewModel @Inject constructor(
     fun saveExpense() {
         val state = _uiState.value
         if (state.isSaving) return
+        val editingRecurringBill = state.editingRecurringBillId?.let { id ->
+            state.recurringBills.firstOrNull { it.id == id }
+        }
+        if (state.editingRecurringBillId != null && editingRecurringBill == null) {
+            _uiState.update { it.copy(errorMessage = "Recurring bill not found.") }
+            return
+        }
         val expense = buildExpense(state) ?: run {
             _uiState.update {
                 it.copy(errorMessage = "Enter a title, amount, payer, date, and a split that exactly matches the total.")
@@ -330,47 +396,54 @@ class BillsViewModel @Inject constructor(
         }
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            val result: Result<Unit> = if (state.draft.recurrenceEnabled && state.editingExpenseId == null) {
-                val bill = RecurringBill(
-                    id = newId(),
-                    householdId = expense.householdId,
-                    title = expense.title,
-                    amountMinor = expense.amountMinor,
-                    currencyCode = expense.currencyCode,
-                    paidByMemberId = expense.paidByMemberId,
-                    splitMemberIds = expense.splitMemberIds,
-                    splitAmountsMinor = expense.splitAmountsMinor,
-                    splitMode = expense.splitMode,
-                    category = expense.category,
-                    note = expense.note,
-                    startDateEpochMillis = expense.dateEpochMillis,
-                    frequency = state.draft.recurrenceFrequency,
-                    customIntervalDays = state.draft.customIntervalDays.toIntOrNull(),
-                    nextDueAt = expense.dateEpochMillis,
-                    createdAt = nowMillis(),
-                    updatedAt = nowMillis(),
-                )
-                when (val created = householdRepository.createRecurringBill(bill)) {
-                    is Result.Success -> when (
-                        val synced = householdRepository.syncRecurringBills(
-                            expense.householdId,
-                            nowMillis(),
-                        )
-                    ) {
-                        is Result.Success -> Result.Success(Unit)
-                        is Result.Failure -> synced
+            val result: Result<Unit> = when {
+                editingRecurringBill != null -> {
+                    val bill = recurringBillFromExpense(
+                        expense = expense,
+                        draft = state.draft,
+                        existing = editingRecurringBill,
+                    )
+                    when (val updated = householdRepository.updateRecurringBill(bill)) {
+                        is Result.Success -> syncAfterRecurringBillSave(expense.householdId)
+                        is Result.Failure -> updated
                     }
-                    is Result.Failure -> created
                 }
-            } else {
-                val saved = if (state.editingExpenseId == null) {
-                    householdRepository.addExpense(expense)
-                } else {
-                    householdRepository.updateExpense(expense)
+                state.draft.recurrenceEnabled && state.editingExpenseId == null -> {
+                    val now = nowMillis()
+                    val bill = RecurringBill(
+                        id = newId(),
+                        householdId = expense.householdId,
+                        title = expense.title,
+                        amountMinor = expense.amountMinor,
+                        currencyCode = expense.currencyCode,
+                        paidByMemberId = expense.paidByMemberId,
+                        splitMemberIds = expense.splitMemberIds,
+                        splitAmountsMinor = expense.splitAmountsMinor,
+                        splitMode = expense.splitMode,
+                        category = expense.category,
+                        note = expense.note,
+                        startDateEpochMillis = expense.dateEpochMillis,
+                        frequency = state.draft.recurrenceFrequency,
+                        customIntervalDays = state.draft.customIntervalDays.toIntOrNull(),
+                        nextDueAt = expense.dateEpochMillis,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                    when (val created = householdRepository.createRecurringBill(bill)) {
+                        is Result.Success -> syncAfterRecurringBillSave(expense.householdId)
+                        is Result.Failure -> created
+                    }
                 }
-                when (saved) {
-                    is Result.Success -> Result.Success(Unit)
-                    is Result.Failure -> saved
+                else -> {
+                    val saved = if (state.editingExpenseId == null) {
+                        householdRepository.addExpense(expense)
+                    } else {
+                        householdRepository.updateExpense(expense)
+                    }
+                    when (saved) {
+                        is Result.Success -> Result.Success(Unit)
+                        is Result.Failure -> saved
+                    }
                 }
             }
             when (result) {
@@ -379,12 +452,13 @@ class BillsViewModel @Inject constructor(
                         isSaving = false,
                         editorOpen = false,
                         editingExpenseId = null,
+                        editingRecurringBillId = null,
                         selectedExpenseId = null,
                         draft = ExpenseDraft(),
-                        snackbarMessage = if (state.draft.recurrenceEnabled) {
-                            "Recurring bill saved"
-                        } else {
-                            "Expense saved"
+                        snackbarMessage = when {
+                            editingRecurringBill != null -> "Recurring bill updated"
+                            state.draft.recurrenceEnabled -> "Recurring bill saved"
+                            else -> "Expense saved"
                         },
                         undoExpenseId = null,
                     )
@@ -395,6 +469,39 @@ class BillsViewModel @Inject constructor(
             }
         }
     }
+
+    private suspend fun syncAfterRecurringBillSave(householdId: String): Result<Unit> =
+        householdRepository.syncRecurringBills(
+            householdId,
+            nowMillis(),
+            ZoneId.systemDefault(),
+        )
+
+    private fun recurringBillFromExpense(
+        expense: Expense,
+        draft: ExpenseDraft,
+        existing: RecurringBill,
+    ) = RecurringBill(
+        id = existing.id,
+        householdId = expense.householdId,
+        title = expense.title,
+        amountMinor = expense.amountMinor,
+        currencyCode = expense.currencyCode,
+        paidByMemberId = expense.paidByMemberId,
+        splitMemberIds = expense.splitMemberIds,
+        splitAmountsMinor = expense.splitAmountsMinor,
+        splitMode = expense.splitMode,
+        category = expense.category,
+        note = expense.note,
+        startDateEpochMillis = expense.dateEpochMillis,
+        frequency = draft.recurrenceFrequency,
+        customIntervalDays = draft.customIntervalDays.toIntOrNull(),
+        nextDueAt = expense.dateEpochMillis,
+        createdAt = existing.createdAt,
+        updatedAt = nowMillis(),
+        deletedAt = existing.deletedAt,
+        stoppedAt = existing.stoppedAt,
+    )
 
     fun deleteExpense(expenseId: String) {
         if (_uiState.value.isSaving) return
@@ -407,6 +514,49 @@ class BillsViewModel @Inject constructor(
                         selectedExpenseId = if (it.selectedExpenseId == expenseId) null else it.selectedExpenseId,
                         undoExpenseId = expenseId,
                         snackbarMessage = "Expense deleted",
+                    )
+                }
+                is Result.Failure -> _uiState.update {
+                    it.copy(isSaving = false, errorMessage = result.message)
+                }
+            }
+        }
+    }
+
+    fun stopRecurringBill(recurringBillId: String) {
+        if (_uiState.value.isSaving) return
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+        viewModelScope.launch {
+            when (val result = householdRepository.stopRecurringBill(recurringBillId)) {
+                is Result.Success -> _uiState.update {
+                    it.copy(isSaving = false, snackbarMessage = "Recurring bill stopped")
+                }
+                is Result.Failure -> _uiState.update {
+                    it.copy(isSaving = false, errorMessage = result.message)
+                }
+            }
+        }
+    }
+
+    fun deleteRecurringBill(recurringBillId: String) {
+        if (_uiState.value.isSaving) return
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
+        viewModelScope.launch {
+            when (val result = householdRepository.deleteRecurringBill(recurringBillId)) {
+                is Result.Success -> _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        editorOpen = if (it.editingRecurringBillId == recurringBillId) {
+                            false
+                        } else {
+                            it.editorOpen
+                        },
+                        editingRecurringBillId = if (it.editingRecurringBillId == recurringBillId) {
+                            null
+                        } else {
+                            it.editingRecurringBillId
+                        },
+                        snackbarMessage = "Recurring bill deleted; past expenses kept",
                     )
                 }
                 is Result.Failure -> _uiState.update {
@@ -444,9 +594,12 @@ class BillsViewModel @Inject constructor(
         val existing = state.editingExpenseId?.let { id ->
             state.expenses.firstOrNull { it.id == id }
         }
+        val existingRecurringBill = state.editingRecurringBillId?.let { id ->
+            state.recurringBills.firstOrNull { it.id == id }
+        }
         val now = nowMillis()
         return Expense(
-            id = existing?.id ?: newId(),
+            id = existing?.id ?: existingRecurringBill?.id ?: newId(),
             householdId = household.id,
             title = draft.title.trim(),
             amountMinor = draft.amountMinor() ?: return null,
@@ -458,7 +611,7 @@ class BillsViewModel @Inject constructor(
             category = draft.category.code,
             note = draft.note.trim().ifEmpty { null },
             dateEpochMillis = draft.dateEpochMillis,
-            createdAt = existing?.createdAt ?: now,
+            createdAt = existing?.createdAt ?: existingRecurringBill?.createdAt ?: now,
             updatedAt = now,
             recurrenceKey = existing?.recurrenceKey,
         )
