@@ -1,7 +1,9 @@
 package com.hearth.domain.logic
 
 import com.hearth.domain.model.RecurrenceFrequency
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 /** Pure date arithmetic for weekly, monthly and custom recurring bills. */
@@ -73,6 +75,10 @@ object RecurrenceCalculator {
 
     fun fromEpochMillis(epochMillis: Long): LocalDate =
         LocalDate.ofEpochDay(Math.floorDiv(epochMillis, MillisPerDay))
+
+    /** The device's calendar date at [epochMillis], including DST and UTC offsets. */
+    fun dateInZone(epochMillis: Long, zone: ZoneId): LocalDate =
+        Instant.ofEpochMilli(epochMillis).atZone(zone).toLocalDate()
 
     fun toEpochMillis(date: LocalDate): Long =
         date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()

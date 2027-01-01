@@ -50,7 +50,7 @@ import com.hearth.core.database.entity.SyncStateEntity
         SyncMetadataEntity::class,
         SyncStateEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 @TypeConverters(Converters::class)

@@ -2,6 +2,7 @@ package com.hearth.feature.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hearth.core.common.nowMillis
 import com.hearth.domain.logic.BalanceCalculator
 import com.hearth.domain.repository.HouseholdRepository
 import com.hearth.domain.repository.SettingsRepository
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import java.time.ZoneId
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -41,6 +43,11 @@ class HomeViewModel @Inject constructor(
                     if (household == null) {
                         flowOf(HomeUiState(isLoading = false))
                     } else {
+                        householdRepository.syncRecurringBills(
+                            household.id,
+                            nowMillis(),
+                            ZoneId.systemDefault(),
+                        )
                         val dashboard = combine(
                             householdRepository.observeMembers(household.id),
                             householdRepository.observeBalances(household.id),

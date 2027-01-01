@@ -36,3 +36,11 @@ class MemberBalanceNotZeroException(
 ) : IllegalStateException(
     "Member has a non-zero balance ($balanceMinor minor units) and cannot be removed or archived.",
 )
+
+/** Thrown when an active recurring template would continue charging a member. */
+class MemberRecurringBillException(
+    val memberId: String,
+    val recurringBillIds: List<String>,
+) : IllegalStateException(
+    "Update or stop recurring bills that include this member before archiving or removing them.",
+)

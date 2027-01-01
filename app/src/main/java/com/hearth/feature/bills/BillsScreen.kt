@@ -51,6 +51,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.SwipeToDismissBox
@@ -82,6 +83,7 @@ import com.hearth.domain.model.Expense
 import com.hearth.domain.model.ExpenseCategory
 import com.hearth.domain.model.Member
 import com.hearth.domain.model.RecurrenceFrequency
+import com.hearth.domain.model.RecurringBill
 import com.hearth.domain.model.SplitMode
 import com.hearth.domain.model.format
 import java.time.YearMonth
@@ -136,10 +138,11 @@ fun BillsScreen(
                             BillsDestination.LIST -> stringResource(R.string.bills_title)
                             BillsDestination.DETAIL -> stringResource(R.string.bills_details_title)
                             BillsDestination.EDITOR -> stringResource(
-                                if (uiState.editingExpenseId == null) {
-                                    R.string.bills_add_expense
-                                } else {
-                                    R.string.bills_edit_expense
+                                when {
+                                    uiState.editingRecurringBillId != null ->
+                                        R.string.bills_edit_recurring_bill
+                                    uiState.editingExpenseId == null -> R.string.bills_add_expense
+                                    else -> R.string.bills_edit_expense
                                 },
                             )
                         },
@@ -217,6 +220,9 @@ fun BillsScreen(
                                 onOpenExpense = viewModel::openDetails,
                                 onEditExpense = viewModel::openEdit,
                                 onDeleteExpense = viewModel::deleteExpense,
+                                onEditRecurringBill = viewModel::openEditRecurringBill,
+                                onStopRecurringBill = viewModel::stopRecurringBill,
+                                onDeleteRecurringBill = viewModel::deleteRecurringBill,
                             )
                             BillsDestination.DETAIL -> {
                                 val expense = uiState.selectedExpense
@@ -230,6 +236,9 @@ fun BillsScreen(
                                         onOpenExpense = viewModel::openDetails,
                                         onEditExpense = viewModel::openEdit,
                                         onDeleteExpense = viewModel::deleteExpense,
+                                        onEditRecurringBill = viewModel::openEditRecurringBill,
+                                        onStopRecurringBill = viewModel::stopRecurringBill,
+                                        onDeleteRecurringBill = viewModel::deleteRecurringBill,
                                     )
                                 } else {
                                     val sharedModifier = with(sharedScope) {
@@ -288,6 +297,9 @@ private fun BillsListContent(
     onOpenExpense: (String) -> Unit,
     onEditExpense: (Expense) -> Unit,
     onDeleteExpense: (String) -> Unit,
+    onEditRecurringBill: (RecurringBill) -> Unit,
+    onStopRecurringBill: (String) -> Unit,
+    onDeleteRecurringBill: (String) -> Unit,
 ) {
     val groupedExpenses = uiState.filteredExpenses.groupBy {
         YearMonth.from(RecurrenceCalculator.fromEpochMillis(it.dateEpochMillis))
@@ -327,7 +339,26 @@ private fun BillsListContent(
         uiState.errorMessage?.let { error ->
             item { ErrorMessage(error) }
         }
-        if (groupedExpenses.isEmpty()) {
+        if (uiState.recurringBills.isNotEmpty()) {
+            item {
+                Text(
+                    text = stringResource(R.string.bills_recurring_templates),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
+                )
+            }
+            items(uiState.recurringBills, key = { "recurring-${it.id}" }) { bill ->
+                RecurringBillCard(
+                    bill = bill,
+                    currencyCode = uiState.household?.currencyCode ?: CurrencyCode.USD,
+                    isSaving = uiState.isSaving,
+                    onEdit = { onEditRecurringBill(bill) },
+                    onStop = { onStopRecurringBill(bill.id) },
+                    onDelete = { onDeleteRecurringBill(bill.id) },
+                )
+            }
+        }
+        if (groupedExpenses.isEmpty() && uiState.recurringBills.isEmpty()) {
             item {
                 EmptyState(
                     title = stringResource(R.string.bills_empty_title),
@@ -358,6 +389,66 @@ private fun BillsListContent(
                         onEdit = { onEditExpense(expense) },
                         onDelete = { onDeleteExpense(expense.id) },
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecurringBillCard(
+    bill: RecurringBill,
+    currencyCode: CurrencyCode,
+    isSaving: Boolean,
+    onEdit: () -> Unit,
+    onStop: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val recurrenceText = recurrenceLabel(bill.frequency)
+    val nextDueText = stringResource(
+        R.string.bills_next_due,
+        RecurrenceCalculator.fromEpochMillis(bill.nextDueAt).format(),
+    )
+    val stoppedText = if (bill.isStopped) stringResource(R.string.bills_stopped) else ""
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = bill.title, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = buildString {
+                            append(recurrenceText)
+                            append(" · ")
+                            append(nextDueText)
+                            if (stoppedText.isNotEmpty()) {
+                                append(" · ")
+                                append(stoppedText)
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                AnimatedMoneyText(
+                    amountMinor = bill.amountMinor,
+                    currencyCode = currencyCode,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = onEdit, enabled = !isSaving) {
+                    Text(stringResource(R.string.bills_edit_recurring_bill))
+                }
+                if (!bill.isStopped) {
+                    TextButton(onClick = onStop, enabled = !isSaving) {
+                        Text(stringResource(R.string.bills_stop_recurring))
+                    }
+                }
+                TextButton(onClick = onDelete, enabled = !isSaving) {
+                    Text(stringResource(R.string.bills_delete_recurring))
                 }
             }
         }
@@ -715,18 +806,21 @@ fun ExpenseEditorContent(
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (uiState.editingExpenseId == null) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = stringResource(R.string.bills_repeat_label),
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = draft.recurrenceEnabled,
-                    onCheckedChange = onRecurrenceEnabledChange,
-                )
+        val editingRecurringBill = uiState.editingRecurringBillId != null
+        if (uiState.editingExpenseId == null || editingRecurringBill) {
+            if (!editingRecurringBill) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.bills_repeat_label),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(
+                        checked = draft.recurrenceEnabled,
+                        onCheckedChange = onRecurrenceEnabledChange,
+                    )
+                }
             }
-            if (draft.recurrenceEnabled) {
+            if (draft.recurrenceEnabled || editingRecurringBill) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(RecurrenceFrequency.entries, key = { it.name }) { frequency ->
                         FilterChip(

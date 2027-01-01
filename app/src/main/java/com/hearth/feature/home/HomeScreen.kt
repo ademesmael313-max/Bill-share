@@ -117,7 +117,7 @@ fun HomeContent(
                 ChoreCalendar.isOverdueForDate(due, today))
     }
     val upcomingBills = uiState.recurringBills
-        .filter { !it.isDeleted && it.nextDueAt >= today }
+        .filter { it.isActive && it.nextDueAt >= today }
         .sortedBy { it.nextDueAt }
         .take(3)
     val activities = (

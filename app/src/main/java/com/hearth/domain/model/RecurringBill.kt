@@ -26,6 +26,10 @@ data class RecurringBill(
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long? = null,
+    /** Null means the template can generate occurrences. */
+    val stoppedAt: Long? = null,
 ) {
     val isDeleted: Boolean get() = deletedAt != null
+    val isStopped: Boolean get() = stoppedAt != null
+    val isActive: Boolean get() = !isDeleted && !isStopped
 }

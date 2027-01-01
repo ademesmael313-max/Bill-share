@@ -13,6 +13,7 @@ import com.hearth.domain.model.Member
 import com.hearth.domain.model.RecurringBill
 import com.hearth.domain.model.Settlement
 import kotlinx.coroutines.flow.Flow
+import java.time.ZoneId
 
 /**
  * Household data. Room is the local source of truth; sync can be added later
@@ -99,10 +100,23 @@ interface HouseholdRepository {
 
     suspend fun createRecurringBill(bill: RecurringBill): Result<RecurringBill>
 
-    /** Generates every due occurrence through [nowEpochMillis], at most once. */
+    /** Edits a template without changing its generated expense history. */
+    suspend fun updateRecurringBill(bill: RecurringBill): Result<RecurringBill>
+
+    /** Stops future generation while retaining the template and past expenses. */
+    suspend fun stopRecurringBill(recurringBillId: String): Result<Unit>
+
+    /** Soft-deletes a template; generated expenses remain untouched. */
+    suspend fun deleteRecurringBill(recurringBillId: String): Result<Unit>
+
+    /**
+     * Generates every due occurrence through the device-calendar date at
+     * [nowEpochMillis], at most once. [timeZone] makes midnight behavior explicit.
+     */
     suspend fun syncRecurringBills(
         householdId: String,
         nowEpochMillis: Long,
+        timeZone: ZoneId = ZoneId.systemDefault(),
     ): Result<Unit>
 
     /** Records a payment only; this API never initiates a money transfer. */

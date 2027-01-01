@@ -240,6 +240,8 @@ fun HouseholdContent(
                                         stringResource(R.string.household_error_empty_name)
                                     HouseholdError.BALANCE_NOT_ZERO ->
                                         stringResource(R.string.household_balance_not_zero)
+                                    HouseholdError.RECURRING_BILLS ->
+                                        stringResource(R.string.household_recurring_bills_error)
                                     HouseholdError.GENERIC, null ->
                                         uiState.genericErrorMessage
                                             ?: stringResource(R.string.household_error_generic)

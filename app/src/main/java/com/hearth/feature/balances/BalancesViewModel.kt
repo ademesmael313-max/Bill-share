@@ -28,7 +28,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.ZoneOffset
+import java.time.ZoneId
 import javax.inject.Inject
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -54,6 +54,13 @@ class BalancesViewModel @Inject constructor(
                 if (household == null) {
                     flowOf(BalancesUiState(isLoading = false))
                 } else {
+                    // Keep balances current when this screen is opened, including
+                    // occurrences that became due after the app started.
+                    householdRepository.syncRecurringBills(
+                        household.id,
+                        nowMillis(),
+                        ZoneId.systemDefault(),
+                    )
                     // Each Room emission recomputes all derived values. In particular,
                     // editing an old expense immediately refreshes this screen.
                     combine(
@@ -134,7 +141,7 @@ class BalancesViewModel @Inject constructor(
         val toId = suggestion?.toMemberId
             ?: state.balances.firstOrNull { it.balanceMinor > 0L }?.memberId
             ?: state.members.getOrNull(1)?.id.orEmpty()
-        val today = LocalDate.now(ZoneOffset.UTC)
+        val today = RecurrenceCalculator.dateInZone(nowMillis(), ZoneId.systemDefault())
         val fullAmount = fullPaymentAmount(state, fromId, toId)
         val amount = suggestion?.amountMinor ?: fullAmount
         _uiState.update {

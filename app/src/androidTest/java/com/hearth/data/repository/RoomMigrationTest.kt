@@ -11,6 +11,7 @@ import com.hearth.core.database.migrations.MIGRATION_2_3
 import com.hearth.core.database.migrations.MIGRATION_3_4
 import com.hearth.core.database.migrations.MIGRATION_4_5
 import com.hearth.core.database.migrations.MIGRATION_5_6
+import com.hearth.core.database.migrations.MIGRATION_6_7
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,6 +53,7 @@ class RoomMigrationTest {
             MIGRATION_3_4.migrate(database)
             MIGRATION_4_5.migrate(database)
             MIGRATION_5_6.migrate(database)
+            MIGRATION_6_7.migrate(database)
 
             assertTrue(database.columns("households").containsAll(
                 setOf("householdType"),
@@ -62,6 +64,7 @@ class RoomMigrationTest {
             assertTrue(database.columns("expenses").containsAll(
                 setOf("splitAmountsMinorCsv", "splitMode", "note", "recurrenceKey"),
             ))
+            assertTrue(database.columns("recurring_bills").contains("stoppedAt"))
             assertTrue(database.columns("settlements").containsAll(
                 setOf("method", "dateEpochMillis", "note", "reversedAt", "reversalReason"),
             ))

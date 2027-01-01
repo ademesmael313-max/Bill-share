@@ -24,4 +24,5 @@ data class RecurringBillEntity(
     val createdAt: Long,
     val updatedAt: Long,
     val deletedAt: Long? = null,
+    val stoppedAt: Long? = null,
 )

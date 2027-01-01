@@ -86,6 +86,8 @@ data class BillsUiState(
     val selectedExpenseId: String? = null,
     val editorOpen: Boolean = false,
     val editingExpenseId: String? = null,
+    /** Non-null when the shared editor is editing a recurring template. */
+    val editingRecurringBillId: String? = null,
     val draft: ExpenseDraft = ExpenseDraft(),
     val isSaving: Boolean = false,
     val errorMessage: String? = null,

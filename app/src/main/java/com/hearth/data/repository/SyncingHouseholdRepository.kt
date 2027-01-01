@@ -15,6 +15,7 @@ import com.hearth.domain.model.RecurringBill
 import com.hearth.domain.model.Settlement
 import com.hearth.domain.repository.HouseholdRepository
 import kotlinx.coroutines.CancellationException
+import java.time.ZoneId
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -91,8 +92,26 @@ class SyncingHouseholdRepository @Inject constructor(
     override suspend fun createRecurringBill(bill: RecurringBill): Result<RecurringBill> =
         trackTransaction(bill.householdId) { delegate.createRecurringBill(bill) }
 
-    override suspend fun syncRecurringBills(householdId: String, nowEpochMillis: Long): Result<Unit> =
-        trackTransaction(householdId) { delegate.syncRecurringBills(householdId, nowEpochMillis) }
+    override suspend fun updateRecurringBill(bill: RecurringBill): Result<RecurringBill> =
+        trackTransaction(bill.householdId) { delegate.updateRecurringBill(bill) }
+
+    override suspend fun stopRecurringBill(recurringBillId: String): Result<Unit> {
+        val householdId = database.recurringBillDao().getById(recurringBillId)?.householdId
+        return trackTransaction(householdId) { delegate.stopRecurringBill(recurringBillId) }
+    }
+
+    override suspend fun deleteRecurringBill(recurringBillId: String): Result<Unit> {
+        val householdId = database.recurringBillDao().getById(recurringBillId)?.householdId
+        return trackTransaction(householdId) { delegate.deleteRecurringBill(recurringBillId) }
+    }
+
+    override suspend fun syncRecurringBills(
+        householdId: String,
+        nowEpochMillis: Long,
+        timeZone: ZoneId,
+    ): Result<Unit> = trackTransaction(householdId) {
+        delegate.syncRecurringBills(householdId, nowEpochMillis, timeZone)
+    }
 
     override suspend fun addSettlement(settlement: Settlement): Result<Settlement> =
         trackTransaction(settlement.householdId) { delegate.addSettlement(settlement) }

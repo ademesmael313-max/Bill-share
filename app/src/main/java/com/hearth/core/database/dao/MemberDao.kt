@@ -32,6 +32,10 @@ interface MemberDao {
     @Query("SELECT * FROM members WHERE householdId = :householdId")
     suspend fun getFinancialByHousehold(householdId: String): List<MemberEntity>
 
+    /** Members who may be charged by a new recurring occurrence. */
+    @Query("SELECT * FROM members WHERE householdId = :householdId AND deletedAt IS NULL AND archivedAt IS NULL")
+    suspend fun getActiveByHousehold(householdId: String): List<MemberEntity>
+
     @Query("SELECT DISTINCT householdId FROM members WHERE accountId = :uid")
     suspend fun getHouseholdIdsByAccount(uid: String): List<String>
 

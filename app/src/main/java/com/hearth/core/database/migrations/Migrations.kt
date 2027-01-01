@@ -180,3 +180,10 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         )
     }
 }
+
+/** Room v6 → v7: persistent stopped state for recurring-bill templates. */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL("ALTER TABLE recurring_bills ADD COLUMN stoppedAt INTEGER")
+    }
+}

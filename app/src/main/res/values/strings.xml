@@ -77,6 +77,7 @@
     <string name="household_balance_owed">is owed</string>
     <string name="household_balance_owes">owes</string>
     <string name="household_balance_not_zero">Settle this member’s balance before removing or archiving them.</string>
+    <string name="household_recurring_bills_error">Update or stop this member’s recurring bills in Bills before removing or archiving them.</string>
     <string name="household_error_generic">Could not update this member. Please try again.</string>
     <string name="household_empty_title">No members yet</string>
     <string name="household_empty_subtitle">Add the people who share this home.</string>
@@ -144,6 +145,12 @@
     <string name="bills_repeat_label">Repeat this bill</string>
     <string name="bills_custom_interval_label">Repeat every N days</string>
     <string name="bills_recurring">Recurring</string>
+    <string name="bills_recurring_templates">Recurring templates</string>
+    <string name="bills_edit_recurring_bill">Edit recurring bill</string>
+    <string name="bills_stop_recurring">Stop</string>
+    <string name="bills_delete_recurring">Delete template</string>
+    <string name="bills_stopped">Stopped</string>
+    <string name="bills_next_due">Next: %1$s</string>
     <string name="bills_backspace">Delete digit</string>
     <string name="category_rent">Rent</string>
     <string name="category_utilities">Utilities</string>
