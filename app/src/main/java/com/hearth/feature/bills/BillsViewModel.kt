@@ -493,7 +493,14 @@ class BillsViewModel @Inject constructor(
         splitMode = expense.splitMode,
         category = expense.category,
         note = expense.note,
-        startDateEpochMillis = expense.dateEpochMillis,
+        // Editing the title, amount, or split must not silently move the
+        // monthly anchor (for example, from the 31st to a clamped February day).
+        // An explicit due-date change starts a new schedule at that date.
+        startDateEpochMillis = if (expense.dateEpochMillis == existing.nextDueAt) {
+            existing.startDateEpochMillis
+        } else {
+            expense.dateEpochMillis
+        },
         frequency = draft.recurrenceFrequency,
         customIntervalDays = draft.customIntervalDays.toIntOrNull(),
         nextDueAt = expense.dateEpochMillis,

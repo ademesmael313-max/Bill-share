@@ -391,34 +391,52 @@ class HouseholdRepositoryImpl @Inject constructor(
                 .toSet()
             val bills = database.recurringBillDao().getActiveByHousehold(householdId)
             bills.forEach { entity ->
-                val bill = entity.toDomain().normalizedForStorage()
-                val generation = RecurringBillGenerator.generate(
-                    bill = bill,
-                    today = today,
-                    nowEpochMillis = nowEpochMillis,
-                    activeMemberIds = activeMemberIds,
-                )
-                // An invalid legacy/remote template stays due for editing; it
-                // must not block valid templates or charge an inactive member.
-                if (generation.skippedForInactiveMember) return@forEach
-                generation.expenses.forEach { expense ->
-                    val normalizedExpense = expense.normalizedForStorage()
-                    validateFinancialRecord(
-                        householdId = normalizedExpense.householdId,
-                        currencyCode = normalizedExpense.currencyCode,
-                        paidByMemberId = normalizedExpense.paidByMemberId,
-                        splitMemberIds = normalizedExpense.splitMemberIds,
-                        requireActiveMembers = true,
+                try {
+                    val bill = entity.toDomain().normalizedForStorage()
+                    val generation = RecurringBillGenerator.generate(
+                        bill = bill,
+                        today = today,
+                        nowEpochMillis = nowEpochMillis,
+                        activeMemberIds = activeMemberIds,
                     )
-                    database.expenseDao().insertIgnore(normalizedExpense.toEntity())
-                }
-                if (generation.nextDueAt != bill.nextDueAt) {
-                    database.recurringBillDao().update(
-                        entity.copy(
-                            nextDueAt = generation.nextDueAt,
-                            updatedAt = nowEpochMillis,
-                        ),
-                    )
+                    // An inactive member makes this template unsafe to charge;
+                    // leave its due date in place for review or editing.
+                    if (generation.skippedForInactiveMember) return@forEach
+                    // Validate every occurrence before writing any of them so a
+                    // malformed legacy row cannot leave a partially advanced bill.
+                    val expenses = mutableListOf<Expense>()
+                    generation.expenses.forEach { expense ->
+                        val normalizedExpense = expense.normalizedForStorage()
+                        validateFinancialRecord(
+                            householdId = normalizedExpense.householdId,
+                            currencyCode = normalizedExpense.currencyCode,
+                            paidByMemberId = normalizedExpense.paidByMemberId,
+                            splitMemberIds = normalizedExpense.splitMemberIds,
+                            requireActiveMembers = true,
+                        )
+                        expenses += normalizedExpense
+                    }
+                    expenses.forEach { expense ->
+                        database.expenseDao().insertIgnore(expense.toEntity())
+                    }
+                    if (generation.nextDueAt != bill.nextDueAt) {
+                        database.recurringBillDao().update(
+                            entity.copy(
+                                nextDueAt = generation.nextDueAt,
+                                updatedAt = nowEpochMillis,
+                            ),
+                        )
+                    }
+                } catch (error: RuntimeException) {
+                    // A malformed persisted/remote template remains due for
+                    // review without preventing other valid templates. Room
+                    // and cancellation failures are deliberately not swallowed.
+                    if (error !is IllegalArgumentException &&
+                        error !is ArithmeticException &&
+                        error !is java.time.DateTimeException
+                    ) {
+                        throw error
+                    }
                 }
             }
         }

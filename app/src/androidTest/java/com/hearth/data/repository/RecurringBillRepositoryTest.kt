@@ -171,6 +171,49 @@ class RecurringBillRepositoryTest {
         }
     }
 
+    @Test
+    fun invalidLegacyTemplateDoesNotBlockValidGeneration() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "hearth-recurring-legacy-${System.nanoTime()}.db"
+        context.deleteDatabase(name)
+        val database = newDatabase(context, name)
+        try {
+            val repository: HouseholdRepository =
+                HouseholdRepositoryImpl(database, Dispatchers.Unconfined)
+            val household = createHousehold(repository, "Legacy")
+            val members = repository.observeMembers(household.id).first()
+            val second = expectSuccess(repository.addMember(household.id, "Sam"))
+            val allMembers = listOf(members.single(), second)
+            val start = dateMillis(LocalDate.of(2026, 1, 1))
+            val valid = expectSuccess(
+                repository.createRecurringBill(
+                    bill(household, allMembers, start).copy(id = "valid-bill"),
+                ),
+            )
+            val validEntity = database.recurringBillDao().getById(valid.id)!!
+            // Simulate an older/remote row whose stored shares no longer add up.
+            database.recurringBillDao().insert(
+                validEntity.copy(
+                    id = "invalid-legacy-bill",
+                    splitAmountsMinorCsv = "1,2",
+                ),
+            )
+
+            val result = repository.syncRecurringBills(household.id, start, ZoneOffset.UTC)
+
+            assertTrue(result is Result.Success)
+            val expenses = repository.observeExpenses(household.id).first()
+            assertEquals(1, expenses.size)
+            assertEquals(
+                RecurrenceCalculator.recurrenceKey(valid.id, start),
+                expenses.single().id,
+            )
+        } finally {
+            database.close()
+            context.deleteDatabase(name)
+        }
+    }
+
     private suspend fun createHousehold(
         repository: HouseholdRepository,
         name: String,
