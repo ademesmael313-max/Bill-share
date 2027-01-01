@@ -87,7 +87,14 @@ service cloud.firestore {
     }
 
     match /members/{memberId} {
-      allow read: if canReadHousehold(resource.data.householdId);
+      allow get: if signedIn()
+        && (
+          !exists(/databases/$(database)/documents/members/$(memberId))
+          || canReadHousehold(resource.data.householdId)
+        );
+      allow list: if signedIn()
+        && resource.data.householdId is string
+        && canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId)
         && (
           request.resource.data.get('accountId', null) == null ||
@@ -110,7 +117,14 @@ service cloud.firestore {
     }
 
     match /expenses/{expenseId} {
-      allow read: if canReadHousehold(resource.data.householdId);
+      allow get: if signedIn()
+        && (
+          !exists(/databases/$(database)/documents/expenses/$(expenseId))
+          || canReadHousehold(resource.data.householdId)
+        );
+      allow list: if signedIn()
+        && resource.data.householdId is string
+        && canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       allow update: if validHouseholdWrite(request.resource.data.householdId)
         && request.resource.data.householdId == resource.data.householdId;
@@ -118,7 +132,14 @@ service cloud.firestore {
     }
 
     match /recurringBills/{billId} {
-      allow read: if canReadHousehold(resource.data.householdId);
+      allow get: if signedIn()
+        && (
+          !exists(/databases/$(database)/documents/recurringBills/$(billId))
+          || canReadHousehold(resource.data.householdId)
+        );
+      allow list: if signedIn()
+        && resource.data.householdId is string
+        && canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       allow update: if validHouseholdWrite(request.resource.data.householdId)
         && request.resource.data.householdId == resource.data.householdId;
@@ -126,7 +147,14 @@ service cloud.firestore {
     }
 
     match /settlements/{settlementId} {
-      allow read: if canReadHousehold(resource.data.householdId);
+      allow get: if signedIn()
+        && (
+          !exists(/databases/$(database)/documents/settlements/$(settlementId))
+          || canReadHousehold(resource.data.householdId)
+        );
+      allow list: if signedIn()
+        && resource.data.householdId is string
+        && canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       allow update: if validHouseholdWrite(request.resource.data.householdId)
         && request.resource.data.householdId == resource.data.householdId;
@@ -134,7 +162,14 @@ service cloud.firestore {
     }
 
     match /chores/{choreId} {
-      allow read: if canReadHousehold(resource.data.householdId);
+      allow get: if signedIn()
+        && (
+          !exists(/databases/$(database)/documents/chores/$(choreId))
+          || canReadHousehold(resource.data.householdId)
+        );
+      allow list: if signedIn()
+        && resource.data.householdId is string
+        && canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       allow update: if validHouseholdWrite(request.resource.data.householdId)
         && request.resource.data.householdId == resource.data.householdId;
@@ -142,7 +177,14 @@ service cloud.firestore {
     }
 
     match /awayPeriods/{awayId} {
-      allow read: if canReadHousehold(resource.data.householdId);
+      allow get: if signedIn()
+        && (
+          !exists(/databases/$(database)/documents/awayPeriods/$(awayId))
+          || canReadHousehold(resource.data.householdId)
+        );
+      allow list: if signedIn()
+        && resource.data.householdId is string
+        && canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       allow update: if validHouseholdWrite(request.resource.data.householdId)
         && request.resource.data.householdId == resource.data.householdId;
@@ -150,7 +192,14 @@ service cloud.firestore {
     }
 
     match /choreCompletions/{completionId} {
-      allow read: if canReadHousehold(resource.data.householdId);
+      allow get: if signedIn()
+        && (
+          !exists(/databases/$(database)/documents/choreCompletions/$(completionId))
+          || canReadHousehold(resource.data.householdId)
+        );
+      allow list: if signedIn()
+        && resource.data.householdId is string
+        && canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId);
       // Completion history is immutable. Snapshot retries may refresh only the
       // server timestamp; no business field or denormalized reference may change.
@@ -162,7 +211,14 @@ service cloud.firestore {
     }
 
     match /activity/{eventId} {
-      allow read: if canReadHousehold(resource.data.householdId);
+      allow get: if signedIn()
+        && (
+          !exists(/databases/$(database)/documents/activity/$(eventId))
+          || canReadHousehold(resource.data.householdId)
+        );
+      allow list: if signedIn()
+        && resource.data.householdId is string
+        && canReadHousehold(resource.data.householdId);
       allow create: if validHouseholdWrite(request.resource.data.householdId)
         && (
           (

@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "test:rules": "firebase emulators:exec --project hearth-rules-test --only firestore,auth \"npm run test:rules:inner\"",
-    "test:rules:inner": "jest --runInBand",
+    "test:rules:inner": "jest --runInBand --runTestsByPath firestore.rules.test.js",
     "test:record-utils": "node --test functions/recordUtils.test.js",
     "test": "npm run test:record-utils && npm run test:rules"
   },
