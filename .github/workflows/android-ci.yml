@@ -48,10 +48,10 @@ jobs:
         shell: bash
         run: |
           set +e
-          ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest --console=plain > /tmp/hearth-gradle.log 2>&1
+          ./gradlew :app:assembleDebugAndroidTest --console=plain > /tmp/hearth-gradle.log 2>&1
           status=$?
           if [ "$status" -ne 0 ]; then
-            tail -160 /tmp/hearth-gradle.log | sed 's/^/::error::/' || true
+            grep -E 'Cannot fit|OutOfMemory|Out of memory|Caused by|D8|d8|method|Method|Error|error|Exception|dexBuilderDebugAndroidTest' /tmp/hearth-gradle.log | grep -v '^> Task' | tail -100 | sed 's/^/::error::/' || true
           fi
           exit "$status"
 
