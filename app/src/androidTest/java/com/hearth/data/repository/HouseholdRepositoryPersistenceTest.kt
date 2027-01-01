@@ -25,7 +25,7 @@ import org.junit.runner.RunWith
 class HouseholdRepositoryPersistenceTest {
 
     @Test
-    fun `household and several managed members survive database reopen`() {
+    fun householdAndSeveralManagedMembersSurviveDatabaseReopen() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "hearth-phase2-${System.nanoTime()}.db"
         context.deleteDatabase(databaseName)
@@ -111,7 +111,7 @@ class HouseholdRepositoryPersistenceTest {
     }
 
     @Test
-    fun `nonzero balance protects member until settlement`() {
+    fun nonzeroBalanceProtectsMemberUntilSettlement() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val databaseName = "hearth-balance-${System.nanoTime()}.db"
         context.deleteDatabase(databaseName)

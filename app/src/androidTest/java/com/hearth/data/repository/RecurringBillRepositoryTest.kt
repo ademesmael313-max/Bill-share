@@ -33,7 +33,7 @@ import java.time.ZoneOffset
 class RecurringBillRepositoryTest {
 
     @Test
-    fun `edit stop and soft delete retain generated expenses`() = runBlocking {
+    fun editStopAndSoftDeleteRetainGeneratedExpenses() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "hearth-recurring-lifecycle-${System.nanoTime()}.db"
         context.deleteDatabase(name)
@@ -98,7 +98,7 @@ class RecurringBillRepositoryTest {
     }
 
     @Test
-    fun `active recurring bill blocks member removal and archive until stopped`() = runBlocking {
+    fun activeRecurringBillBlocksMemberRemovalAndArchiveUntilStopped() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "hearth-recurring-members-${System.nanoTime()}.db"
         context.deleteDatabase(name)
@@ -136,7 +136,7 @@ class RecurringBillRepositoryTest {
     }
 
     @Test
-    fun `repository uses device date on both sides of UTC midnight`() = runBlocking {
+    fun repositoryUsesDeviceDateOnBothSidesOfUtcMidnight() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "hearth-recurring-midnight-${System.nanoTime()}.db"
         context.deleteDatabase(name)
