@@ -64,12 +64,19 @@ object SyncMerger {
         local: HouseholdSnapshot,
         baseline: HouseholdSnapshot?,
         remote: HouseholdSnapshot?,
-        baselineAcknowledged: Boolean = baseline?.serverTimestamps?.isNotEmpty() == true,
+        // Preserve the original fail-closed behavior for callers that do not
+        // explicitly identify a local-only baseline. Acknowledgement provenance
+        // is supplied by SyncOutbox, including the zero sentinel.
+        baselineAcknowledged: Boolean = baseline != null,
     ): HouseholdSnapshot {
         validateSnapshot(local, local.household.id)
         if (remote == null) return local
         validateSnapshot(remote, local.household.id)
-        val baselineForMerge = if (baselineAcknowledged) baseline else null
+        // A local-only baseline is still useful for diffing local and remote
+        // values. Only missing-record validation depends on acknowledgement;
+        // discarding the baseline would make a partial first upload look like
+        // a concurrent edit and can discard a newer local change.
+        val baselineForMerge = baseline
         validateSnapshotBoundaries(local, baseline, remote, baselineAcknowledged)
         val context = MergeContext(local, baselineForMerge, remote)
         val household = mergeValue(
