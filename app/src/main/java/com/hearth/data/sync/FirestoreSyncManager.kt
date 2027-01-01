@@ -42,6 +42,26 @@ import kotlinx.serialization.SerializationStrategy
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Links the setup placeholder for a creator's first upload or retry. Only the
+ * earliest member is considered, and an existing account binding is never
+ * overwritten.
+ */
+internal fun linkCreatorSetupMember(
+    snapshot: HouseholdSnapshot,
+    uid: String,
+    createdByUid: String,
+): HouseholdSnapshot {
+    if (createdByUid != uid || snapshot.members.any { it.accountId == uid }) return snapshot
+    val setupMember = snapshot.members.minByOrNull { it.createdAt } ?: return snapshot
+    if (setupMember.accountId != null) return snapshot
+    return snapshot.copy(
+        members = snapshot.members.map { member ->
+            if (member.id == setupMember.id) member.copy(accountId = uid) else member
+        },
+    )
+}
+
 /** Firebase transport. Room remains the only source read by the UI. */
 @Singleton
 class FirestoreSyncManager @Inject constructor(
@@ -241,6 +261,7 @@ class FirestoreSyncManager @Inject constructor(
                     val localSnapshot = codec.decodeSnapshot(mutation.payloadJson)
                     SyncMerger.validateSnapshot(localSnapshot, mutation.householdId)
                     val baseline = outbox.baselineFor(mutation.householdId)
+                    val baselineAcknowledged = outbox.isBaselineAcknowledged(mutation.householdId)
                     val remoteSnapshot = fetchRemoteSnapshot(
                         firestore,
                         mutation.householdId,
@@ -248,7 +269,12 @@ class FirestoreSyncManager @Inject constructor(
                         generation,
                     )
                     ensureTransportCurrent(uid, generation)
-                    val mergedSnapshot = SyncMerger.merge(localSnapshot, baseline, remoteSnapshot)
+                    val mergedSnapshot = SyncMerger.merge(
+                        localSnapshot,
+                        baseline,
+                        remoteSnapshot,
+                        baselineAcknowledged = baselineAcknowledged,
+                    )
                     uploadSnapshot(mergedSnapshot, uid, remoteSnapshot, generation)
                     ensureTransportCurrent(uid, generation)
                     val acknowledgedSnapshot = fetchRemoteSnapshot(
@@ -278,7 +304,7 @@ class FirestoreSyncManager @Inject constructor(
                         expectedAccountUid = uid,
                     )
                     _status.update { it.copy(lastError = error.message ?: "Sync failed") }
-                    return
+                    return@forEach
                 }
             }
         } finally {
@@ -315,6 +341,7 @@ class FirestoreSyncManager @Inject constructor(
         } else {
             uid
         }
+        normalized = linkCreatorSetupMember(normalized, uid, createdByUid)
         if (!existingHousehold.exists()) {
             ensureTransportCurrent(uid, generation)
             firestore.batch().set(
@@ -336,7 +363,7 @@ class FirestoreSyncManager @Inject constructor(
             if (createdByUid != uid) {
                 throw SecurityException("Active household membership required")
             }
-            val memberId = snapshot.members.firstOrNull { it.accountId == uid }?.id
+            val memberId = normalized.members.firstOrNull { it.accountId == uid }?.id
                 ?: throw SecurityException(
                     "Creator account must be explicitly linked to a member before bootstrap",
                 )
@@ -575,7 +602,13 @@ class FirestoreSyncManager @Inject constructor(
                 return
             }
             val baseline = outbox.baselineFor(householdId)
-            val merged = SyncMerger.merge(local, baseline, remote)
+            val baselineAcknowledged = outbox.isBaselineAcknowledged(householdId)
+            val merged = SyncMerger.merge(
+                local,
+                baseline,
+                remote,
+                baselineAcknowledged = baselineAcknowledged,
+            )
             if (merged != local) {
                 ensureTransportCurrent(uid, generation)
                 val applied = outbox.applyRemote(
