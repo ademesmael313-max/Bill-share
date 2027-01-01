@@ -130,4 +130,93 @@ class Phase5ChoreRotationTest {
         assertEquals("jordan", update.assignedMemberId)
         assertEquals(4L * day, update.nextDueAt)
     }
+
+    @Test
+    fun `removed current assignee keeps the original turn order`() {
+        assertEquals(
+            "jordan",
+            ChoreRotation.nextAvailableAssignee(
+                currentAssigneeId = "sam",
+                rotationOrder = order,
+                awayPeriods = emptyList(),
+                atEpochMillis = 2 * day,
+                unavailableMemberIds = setOf("sam"),
+            ),
+        )
+        assertEquals(
+            "jordan",
+            ChoreRotation.nextAvailableAssignee(
+                currentAssigneeId = "alex",
+                rotationOrder = order,
+                awayPeriods = emptyList(),
+                atEpochMillis = 2 * day,
+                unavailableMemberIds = setOf("sam"),
+            ),
+        )
+    }
+
+    @Test
+    fun `archived members are skipped during rotation`() {
+        assertEquals(
+            "sam",
+            ChoreRotation.nextAvailableAssignee(
+                currentAssigneeId = "alex",
+                rotationOrder = order,
+                awayPeriods = emptyList(),
+                atEpochMillis = 2 * day,
+                unavailableMemberIds = setOf("alex"),
+            ),
+        )
+        val update = ChoreRotation.advanceTurn(
+            chore(assigned = "sam"),
+            performedAtEpochMillis = day,
+            unavailableMemberIds = setOf("sam"),
+        )
+        assertEquals("jordan", update.assignedMemberId)
+    }
+
+    @Test
+    fun `away and unavailable members are both skipped`() {
+        assertEquals(
+            "alex",
+            ChoreRotation.nextAvailableAssignee(
+                currentAssigneeId = "alex",
+                rotationOrder = order,
+                awayPeriods = listOf(away("sam")),
+                atEpochMillis = 2 * day,
+                unavailableMemberIds = setOf("jordan"),
+            ),
+        )
+    }
+
+    @Test
+    fun `everyone unavailable returns no assignee`() {
+        val unavailable = order.toSet()
+        val periods = listOf(away("sam"), away("jordan"))
+        assertNull(
+            ChoreRotation.nextAvailableAssignee(
+                currentAssigneeId = "alex",
+                rotationOrder = order,
+                awayPeriods = periods,
+                atEpochMillis = 2 * day,
+                unavailableMemberIds = unavailable,
+            ),
+        )
+        assertTrue(
+            ChoreRotation.everyoneUnavailable(
+                rotationOrder = order,
+                awayPeriods = periods,
+                atEpochMillis = 2 * day,
+                unavailableMemberIds = unavailable,
+            ),
+        )
+        val update = ChoreRotation.advanceTurn(
+            chore(assigned = "alex"),
+            performedAtEpochMillis = day,
+            awayPeriods = periods,
+            unavailableMemberIds = unavailable,
+        )
+        assertTrue(update.everyoneUnavailable)
+        assertEquals("", update.assignedMemberId)
+    }
 }

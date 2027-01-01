@@ -26,6 +26,7 @@ import com.hearth.core.database.migrations.MIGRATION_2_3
 import com.hearth.core.database.migrations.MIGRATION_3_4
 import com.hearth.core.database.migrations.MIGRATION_4_5
 import com.hearth.core.database.migrations.MIGRATION_5_6
+import com.hearth.core.database.migrations.MIGRATION_6_7
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 
@@ -41,8 +42,14 @@ class ReminderWorker(
             applicationContext,
             HearthDatabase::class.java,
             HearthDatabase.DATABASE_NAME,
-        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
-            .build()
+        ).addMigrations(
+            MIGRATION_1_2,
+            MIGRATION_2_3,
+            MIGRATION_3_4,
+            MIGRATION_4_5,
+            MIGRATION_5_6,
+            MIGRATION_6_7,
+        ).build()
         return try {
             val dueChores = database.choreDao().getDue(nowMillis())
             val preferences = applicationContext.getSharedPreferences(
@@ -51,6 +58,7 @@ class ReminderWorker(
             )
             dueChores.forEach { chore ->
                 val member = database.memberDao().getById(chore.assignedMemberId)
+                if (member == null || member.archivedAt != null) return@forEach
                 val dueKey = "notified_${chore.id}_${chore.nextDueAt}"
                 if (!preferences.getBoolean(dueKey, false)) {
                     showReminder(chore.title, member?.name ?: chore.assignedMemberId, chore.id)
@@ -83,7 +91,7 @@ class ReminderWorker(
         notificationManager?.createNotificationChannel(
             NotificationChannel(
                 channelId,
-                "Chore reminders",
+                applicationContext.getString(R.string.reminder_channel_name),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ),
         )
@@ -100,11 +108,15 @@ class ReminderWorker(
         )
         val notification = NotificationCompat.Builder(applicationContext, channelId)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Chore due: $title")
-            .setContentText("Assigned to $assigneeName")
+            .setContentTitle(applicationContext.getString(R.string.reminder_chore_due, title))
+            .setContentText(applicationContext.getString(R.string.reminder_assigned_to, assigneeName))
             .setStyle(NotificationCompat.BigTextStyle())
             .setAutoCancel(true)
-            .addAction(android.R.drawable.ic_menu_send, "Done", donePendingIntent)
+            .addAction(
+                android.R.drawable.ic_menu_send,
+                applicationContext.getString(R.string.reminder_done),
+                donePendingIntent,
+            )
             .build()
         NotificationManagerCompat.from(applicationContext).notify(choreId.hashCode(), notification)
     }

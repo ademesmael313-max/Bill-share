@@ -209,6 +209,7 @@ class HouseholdRepositoryImpl @Inject constructor(
             database.memberDao().update(
                 entity.copy(archivedAt = now, updatedAt = now),
             )
+            reassignChoresForMember(entity, now)
         }
         Unit
     }
@@ -242,6 +243,7 @@ class HouseholdRepositoryImpl @Inject constructor(
             database.memberDao().update(
                 entity.copy(deletedAt = now, updatedAt = now),
             )
+            reassignChoresForMember(entity, now)
         }
         Unit
     }
@@ -531,7 +533,16 @@ class HouseholdRepositoryImpl @Inject constructor(
             val chore = entity.toDomain()
             requireMemberInHousehold(chore.householdId, performedByMemberId, "Chore performer")
             val away = database.awayPeriodDao().getByHousehold(chore.householdId).map { it.toDomain() }
-            val rotation = ChoreRotation.advanceTurn(chore, atEpochMillis, away)
+            val unavailable = unavailableChoreMemberIds(
+                chore.householdId,
+                chore,
+            )
+            val rotation = ChoreRotation.advanceTurn(
+                chore,
+                atEpochMillis,
+                away,
+                unavailable,
+            )
             val updated = chore.copy(
                 assignedMemberId = rotation.assignedMemberId,
                 nextDueAt = rotation.nextDueAt,
@@ -571,7 +582,16 @@ class HouseholdRepositoryImpl @Inject constructor(
                 "Skipped member is not a chore participant"
             }
             val away = database.awayPeriodDao().getByHousehold(chore.householdId).map { it.toDomain() }
-            val rotation = ChoreRotation.advanceTurn(chore, atEpochMillis, away)
+            val unavailable = unavailableChoreMemberIds(
+                chore.householdId,
+                chore,
+            )
+            val rotation = ChoreRotation.advanceTurn(
+                chore,
+                atEpochMillis,
+                away,
+                unavailable,
+            )
             val updated = chore.copy(
                 assignedMemberId = rotation.assignedMemberId,
                 nextDueAt = rotation.nextDueAt,
@@ -692,6 +712,53 @@ class HouseholdRepositoryImpl @Inject constructor(
         require(member.householdId == householdId) {
             "$label must belong to household $householdId"
         }
+    }
+
+    /** Removed and archived ids remain in the stored order but cannot receive turns. */
+    private suspend fun unavailableChoreMemberIds(
+        householdId: String,
+        chore: Chore,
+    ): Set<String> {
+        val activeMemberIds = database.memberDao().getActiveByHousehold(householdId)
+            .map { it.id }
+            .toSet()
+        return (chore.effectiveRotationOrder + chore.assignedMemberId)
+            .filter { it.isNotBlank() && it !in activeMemberIds }
+            .toSet()
+    }
+
+    /**
+     * Reassigns the departing member's current chores without advancing their
+     * due dates. The original order is retained so restoration can rejoin it.
+     */
+    private suspend fun reassignChoresForMember(member: MemberEntity, atEpochMillis: Long) {
+        val householdId = member.householdId
+        val activeMemberIds = database.memberDao().getActiveByHousehold(householdId)
+            .map { it.id }
+            .toSet()
+        val away = database.awayPeriodDao().getByHousehold(householdId).map { it.toDomain() }
+        database.choreDao().getByHousehold(householdId)
+            .filter { it.assignedMemberId == member.id }
+            .forEach { entity ->
+                val chore = entity.toDomain()
+                val order = chore.effectiveRotationOrder
+                val unavailable = (order + member.id)
+                    .filter { it.isNotBlank() && it !in activeMemberIds }
+                    .toSet()
+                val nextAssignee = ChoreRotation.nextAvailableAssignee(
+                    currentAssigneeId = chore.assignedMemberId,
+                    rotationOrder = order,
+                    awayPeriods = away,
+                    atEpochMillis = atEpochMillis,
+                    unavailableMemberIds = unavailable,
+                )
+                database.choreDao().update(
+                    chore.copy(
+                        assignedMemberId = nextAssignee.orEmpty(),
+                        updatedAt = atEpochMillis,
+                    ).toEntity(),
+                )
+            }
     }
 
     private fun newHousehold(
