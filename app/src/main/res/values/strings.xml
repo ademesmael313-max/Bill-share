@@ -118,6 +118,10 @@
     <string name="chores_empty_subtitle">Create a recurring chore and rotate turns fairly between household members.</string>
     <string name="settings_reminders_title">Chore reminders</string>
     <string name="settings_reminders_hint">Get a daily reminder for due chores, with a Done action.</string>
+    <string name="reminder_channel_name">Chore reminders</string>
+    <string name="reminder_chore_due">Chore due: %1$s</string>
+    <string name="reminder_assigned_to">Assigned to %1$s</string>
+    <string name="reminder_done">Done</string>
 
     <!-- Bills: expenses, splitting, details, and recurring bills -->
     <string name="bills_add_expense">Add expense</string>
