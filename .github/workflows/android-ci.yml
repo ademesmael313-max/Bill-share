@@ -45,15 +45,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Assemble debug APK and run unit tests
-        shell: bash
-        run: |
-          set +e
-          ./gradlew :app:assembleDebugAndroidTest --console=plain > /tmp/hearth-gradle.log 2>&1
-          status=$?
-          if [ "$status" -ne 0 ]; then
-            grep -E 'Cannot fit|OutOfMemory|Out of memory|Caused by|D8|d8|method|Method|Error|error|Exception|dexBuilderDebugAndroidTest' /tmp/hearth-gradle.log | grep -v '^> Task' | tail -100 | sed 's/^/::error::/' || true
-          fi
-          exit "$status"
+        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest
 
       - name: Upload debug APK
         if: success()
