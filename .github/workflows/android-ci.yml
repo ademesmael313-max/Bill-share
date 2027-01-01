@@ -45,17 +45,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Assemble debug APK and run unit tests
-        run: |
-          set +e
-          LOG_FILE="$(mktemp)"
-          ./gradlew :app:assembleDebug :app:testDebugUnitTest >"$LOG_FILE" 2>&1
-          STATUS=$?
-          grep -E 'e: |FAILURE:|Exception|Could not|Execution failed|Compilation|error:|failed' "$LOG_FILE" | tail -n 80 |
-            while IFS= read -r line; do
-              printf '::error::%s\n' "$line"
-            done
-          echo "Gradle exit code: $STATUS"
-          exit "$STATUS"
+        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest
 
       - name: Upload debug APK
         if: success()
