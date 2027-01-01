@@ -338,6 +338,7 @@ class FirestoreSyncManager @Inject constructor(
         ensureTransportCurrent(uid, generation)
         val createdByUid = if (existingHousehold.exists()) {
             existingHousehold.getString("createdByUid")
+                ?: throw SecurityException("Household creator is missing")
         } else {
             uid
         }
