@@ -45,7 +45,15 @@ jobs:
         run: chmod +x gradlew
 
       - name: Assemble debug APK and run unit tests
-        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest
+        shell: bash
+        run: |
+          set +e
+          ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest --console=plain > /tmp/hearth-gradle.log 2>&1
+          status=$?
+          if [ "$status" -ne 0 ]; then
+            grep -E '(^e: |error:|FAILURE:|What went wrong|Execution failed)' /tmp/hearth-gradle.log | sed 's/^/::error::/' || true
+          fi
+          exit "$status"
 
       - name: Upload debug APK
         if: success()
