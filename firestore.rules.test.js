@@ -15,22 +15,24 @@ beforeEach(async () => {
     projectId,
     firestore: { rules: fs.readFileSync('firestore.rules', 'utf8') },
   });
-  const admin = testEnv.withSecurityRulesDisabled();
-  await admin.firestore().doc(`households/${householdId}`).set({
-    householdId,
-    dataJson: JSON.stringify({ id: householdId, name: 'Maple Street' }),
-  });
-  await admin.firestore().doc(`householdMembers/${membershipId}`).set({
-    householdId,
-    uid: 'member-1',
-    memberId: 'member-record-1',
-    active: true,
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.doc(`households/${householdId}`).set({
+      householdId,
+      dataJson: JSON.stringify({ id: householdId, name: 'Maple Street' }),
+    });
+    await db.doc(`householdMembers/${membershipId}`).set({
+      householdId,
+      uid: 'member-1',
+      memberId: 'member-record-1',
+      active: true,
+    });
   });
 });
 
 afterEach(async () => {
   await testEnv.clearFirestore();
-  await testEnv.terminate();
+  await testEnv.cleanup();
 });
 
 function asMember() {
@@ -47,10 +49,22 @@ test('signed-out users cannot read a household', async () => {
 });
 
 test('a non-member is denied household and record access', async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc('expenses/expense-1').set({
+      householdId,
+      dataJson: JSON.stringify({ id: 'expense-1', title: 'Groceries' }),
+    });
+  });
   await assertFails(asNonMember().doc(`households/${householdId}`).get());
   await assertFails(asNonMember().collection('expenses').doc('expense-1').get());
   await assertFails(asNonMember().collection('expenses')
     .where('householdId', '==', householdId).get());
+});
+
+test('a signed-in user can read a not-yet-created record', async () => {
+  await assertSucceeds(asNonMember().collection('expenses').doc('not-created').get());
+  await assertFails(testEnv.unauthenticatedContext().firestore()
+    .collection('expenses').doc('not-created').get());
 });
 
 test('an active member can read household data', async () => {
@@ -58,10 +72,11 @@ test('an active member can read household data', async () => {
 });
 
 test('an active member can run the collection queries used by sync', async () => {
-  const admin = testEnv.withSecurityRulesDisabled();
-  await admin.firestore().collection('expenses').doc('expense-1').set({
-    householdId,
-    dataJson: JSON.stringify({ id: 'expense-1', title: 'Groceries' }),
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection('expenses').doc('expense-1').set({
+      householdId,
+      dataJson: JSON.stringify({ id: 'expense-1', title: 'Groceries' }),
+    });
   });
   await assertSucceeds(asMember().collection('expenses')
     .where('householdId', '==', householdId).get());
@@ -85,8 +100,9 @@ test('clients cannot assign member account ids', async () => {
     ...placeholder,
     accountId: 'member-1',
   }));
-  const admin = testEnv.withSecurityRulesDisabled();
-  await admin.firestore().doc('members/member-record-1').set(placeholder);
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc('members/member-record-1').set(placeholder);
+  });
   await assertFails(asMember().doc('members/member-record-1').update({ accountId: 'member-1' }));
 });
 
@@ -111,29 +127,32 @@ test('clients cannot forge activity actors or rewrite audit contents', async () 
     actorUid: 'offline',
     actorMemberId: '',
   }));
-  const admin = testEnv.withSecurityRulesDisabled();
-  await admin.firestore().doc('activity/existing-event').set(event);
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().doc('activity/existing-event').set(event);
+  });
   await assertFails(asMember().doc('activity/existing-event').update({ summary: 'Forged' }));
 });
 
 test('audit updates cannot change denormalized references', async () => {
-  const admin = testEnv.withSecurityRulesDisabled();
-  await admin.firestore().doc('choreCompletions/completion-1').set({
-    householdId,
-    choreId: 'chore-1',
-    memberId: 'member-record-1',
-    dataJson: '{}',
-  });
-  await admin.firestore().doc('activity/existing-event').set({
-    householdId,
-    actorUid: 'member-1',
-    actorMemberId: 'member-record-1',
-    action: 'UPDATED',
-    entityType: 'EXPENSE',
-    entityId: 'expense-1',
-    summary: 'Member updated Groceries',
-    createdAt: 1,
-    dataJson: '{}',
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.doc('choreCompletions/completion-1').set({
+      householdId,
+      choreId: 'chore-1',
+      memberId: 'member-record-1',
+      dataJson: '{}',
+    });
+    await db.doc('activity/existing-event').set({
+      householdId,
+      actorUid: 'member-1',
+      actorMemberId: 'member-record-1',
+      action: 'UPDATED',
+      entityType: 'EXPENSE',
+      entityId: 'expense-1',
+      summary: 'Member updated Groceries',
+      createdAt: 1,
+      dataJson: '{}',
+    });
   });
 
   await assertFails(asMember().doc('choreCompletions/completion-1').update({
@@ -153,7 +172,6 @@ test('clients cannot write memberships or raw invites', async () => {
 });
 
 test('only the household creator can bootstrap the first membership', async () => {
-  const admin = testEnv.withSecurityRulesDisabled();
   const creator = testEnv.authenticatedContext('creator').firestore();
   const other = testEnv.authenticatedContext('other').firestore();
   const newHousehold = 'household-2';
@@ -166,9 +184,11 @@ test('only the household creator can bootstrap the first membership', async () =
   }));
   await assertSucceeds(creator.doc(`households/${newHousehold}`).get());
   await assertFails(other.doc(`households/${newHousehold}`).get());
-  await admin.firestore().collection('expenses').doc('expense-bootstrap-retry').set({
-    householdId: newHousehold,
-    dataJson: '{}',
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await context.firestore().collection('expenses').doc('expense-bootstrap-retry').set({
+      householdId: newHousehold,
+      dataJson: '{}',
+    });
   });
   await assertSucceeds(creator.collection('expenses')
     .where('householdId', '==', newHousehold).get());
@@ -190,17 +210,19 @@ test('only the household creator can bootstrap the first membership', async () =
 });
 
 test('an inactive membership does not reopen bootstrap access', async () => {
-  const admin = testEnv.withSecurityRulesDisabled();
   const household = 'household-inactive';
-  await admin.firestore().doc(`households/${household}`).set({
-    householdId: household,
-    createdByUid: 'creator',
-    dataJson: '{}',
-  });
-  await admin.firestore().doc(`householdMembers/${household}_creator`).set({
-    householdId: household,
-    uid: 'creator',
-    active: false,
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.doc(`households/${household}`).set({
+      householdId: household,
+      createdByUid: 'creator',
+      dataJson: '{}',
+    });
+    await db.doc(`householdMembers/${household}_creator`).set({
+      householdId: household,
+      uid: 'creator',
+      active: false,
+    });
   });
   const creator = testEnv.authenticatedContext('creator').firestore();
   await assertFails(creator.doc(`households/${household}`).get());
