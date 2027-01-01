@@ -64,47 +64,56 @@ object SyncMerger {
         local: HouseholdSnapshot,
         baseline: HouseholdSnapshot?,
         remote: HouseholdSnapshot?,
+        // Preserve the original fail-closed behavior for callers that do not
+        // explicitly identify a local-only baseline. Acknowledgement provenance
+        // is supplied by SyncOutbox, including the zero sentinel.
+        baselineAcknowledged: Boolean = baseline != null,
     ): HouseholdSnapshot {
         validateSnapshot(local, local.household.id)
         if (remote == null) return local
         validateSnapshot(remote, local.household.id)
-        validateSnapshotBoundaries(local, baseline, remote)
-        val context = MergeContext(local, baseline, remote)
+        // A local-only baseline is still useful for diffing local and remote
+        // values. Only missing-record validation depends on acknowledgement;
+        // discarding the baseline would make a partial first upload look like
+        // a concurrent edit and can discard a newer local change.
+        val baselineForMerge = baseline
+        validateSnapshotBoundaries(local, baseline, remote, baselineAcknowledged)
+        val context = MergeContext(local, baselineForMerge, remote)
         val household = mergeValue(
             local = local.household,
-            baseline = baseline?.household,
+            baseline = baselineForMerge?.household,
             remote = remote.household,
             key = key("households", local.household.id),
             context = context,
         ) ?: error("Merged household is missing")
 
         val members = mergeValues(
-            local.members, baseline?.members, remote.members, "members", context,
+            local.members, baselineForMerge?.members, remote.members, "members", context,
         ) { it.id }
         val expenses = mergeValues(
-            local.expenses, baseline?.expenses, remote.expenses, "expenses", context,
+            local.expenses, baselineForMerge?.expenses, remote.expenses, "expenses", context,
         ) { it.id }
         val recurringBills = mergeValues(
-            local.recurringBills, baseline?.recurringBills, remote.recurringBills,
+            local.recurringBills, baselineForMerge?.recurringBills, remote.recurringBills,
             "recurringBills", context,
         ) { it.id }
         val settlements = mergeValues(
-            local.settlements, baseline?.settlements, remote.settlements, "settlements", context,
+            local.settlements, baselineForMerge?.settlements, remote.settlements, "settlements", context,
         ) { it.id }
         val chores = mergeValues(
-            local.chores, baseline?.chores, remote.chores, "chores", context,
+            local.chores, baselineForMerge?.chores, remote.chores, "chores", context,
         ) { it.id }
         val awayPeriods = mergeValues(
-            local.awayPeriods, baseline?.awayPeriods, remote.awayPeriods, "awayPeriods", context,
+            local.awayPeriods, baselineForMerge?.awayPeriods, remote.awayPeriods, "awayPeriods", context,
         ) { it.id }
         val choreCompletions = mergeValues(
-            local.choreCompletions, baseline?.choreCompletions, remote.choreCompletions,
+            local.choreCompletions, baselineForMerge?.choreCompletions, remote.choreCompletions,
             "choreCompletions", context,
         ) { it.id }
 
         // A new local activity delta for a record that lost the conflict must
         // not be uploaded as though that edit won. Older history is retained.
-        val baselineActivityIds = baseline?.activityEvents?.mapTo(mutableSetOf()) { it.id }.orEmpty()
+        val baselineActivityIds = baselineForMerge?.activityEvents?.mapTo(mutableSetOf()) { it.id }.orEmpty()
         val retainedLocalActivity = local.activityEvents.filter { event ->
             val isNew = event.id !in baselineActivityIds
             val collection = activityCollection(event.entityType)
@@ -112,7 +121,7 @@ object SyncMerger {
                 !context.isLocalConflict(key(collection, event.entityId))
         }
         val activityEvents = mergeValues(
-            retainedLocalActivity, baseline?.activityEvents, remote.activityEvents,
+            retainedLocalActivity, baselineForMerge?.activityEvents, remote.activityEvents,
             "activity", context,
         ) { it.id }
 
@@ -141,6 +150,7 @@ object SyncMerger {
         local: HouseholdSnapshot,
         baseline: HouseholdSnapshot?,
         remote: HouseholdSnapshot,
+        baselineAcknowledged: Boolean,
     ) {
         require(local.household.id == remote.household.id) {
             "Remote snapshot belongs to a different household"
@@ -162,15 +172,17 @@ object SyncMerger {
                 require(acknowledged.all { household(it) == householdId }) {
                     "$collection baseline contains a record from another household"
                 }
-                val localIds = localRecords.mapTo(mutableSetOf(), id)
-                val remoteIds = remoteRecords.mapTo(mutableSetOf(), id)
-                val missingRemote = acknowledged.map(id).filter { it !in remoteIds }
-                val missingLocal = acknowledged.map(id).filter { it !in localIds }
-                require(missingRemote.isEmpty()) {
-                    "$collection snapshot is missing acknowledged records: ${missingRemote.joinToString()}"
-                }
-                require(missingLocal.isEmpty()) {
-                    "$collection snapshot is missing local acknowledged records: ${missingLocal.joinToString()}"
+                if (baselineAcknowledged) {
+                    val localIds = localRecords.mapTo(mutableSetOf(), id)
+                    val remoteIds = remoteRecords.mapTo(mutableSetOf(), id)
+                    val missingRemote = acknowledged.map(id).filter { it !in remoteIds }
+                    val missingLocal = acknowledged.map(id).filter { it !in localIds }
+                    require(missingRemote.isEmpty()) {
+                        "$collection snapshot is missing acknowledged records: ${missingRemote.joinToString()}"
+                    }
+                    require(missingLocal.isEmpty()) {
+                        "$collection snapshot is missing local acknowledged records: ${missingLocal.joinToString()}"
+                    }
                 }
             }
         }

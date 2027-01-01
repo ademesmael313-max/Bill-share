@@ -120,6 +120,92 @@ class SyncMergerTest {
     }
 
     @Test
+    fun `local-only baseline allows a partial first upload retry`() {
+        val first = expense(id = "expense-1", amount = 100L)
+        val second = expense(id = "expense-2", amount = 50L)
+        val baseline = snapshot(first, serverTimestamp = 10L).copy(
+            expenses = listOf(first, second),
+            serverTimestamps = emptyMap(),
+        )
+        val local = baseline.copy(
+            expenses = listOf(first, second.copy(amountMinor = 75L)),
+        )
+        val remote = baseline.copy(
+            expenses = listOf(first),
+            serverTimestamps = mapOf("expenses:expense-1" to 10L),
+        )
+
+        val merged = SyncMerger.merge(
+            local,
+            baseline,
+            remote,
+            baselineAcknowledged = false,
+        )
+
+        assertEquals(setOf("expense-1", "expense-2"), merged.expenses.map { it.id }.toSet())
+        assertEquals(75L, merged.expenses.first { it.id == "expense-2" }.amountMinor)
+    }
+
+    @Test
+    fun `local edit survives retry after a partial first upload`() {
+        val original = expense(id = "expense-1", amount = 100L)
+        val baseline = snapshot(original, serverTimestamp = 10L).copy(
+            serverTimestamps = emptyMap(),
+        )
+        val local = baseline.copy(
+            expenses = listOf(original.copy(amountMinor = 175L)),
+        )
+        val remote = baseline.copy(
+            serverTimestamps = mapOf("expenses:expense-1" to 10L),
+        )
+
+        val merged = SyncMerger.merge(
+            local,
+            baseline,
+            remote,
+            baselineAcknowledged = false,
+        )
+
+        assertEquals(175L, merged.expenses.single().amountMinor)
+    }
+
+    @Test
+    fun `timestampless baseline remains protected by default`() {
+        val first = expense(id = "expense-1", amount = 100L)
+        val second = expense(id = "expense-2", amount = 50L)
+        val baseline = snapshot(first, serverTimestamp = 10L).copy(
+            expenses = listOf(first, second),
+            serverTimestamps = emptyMap(),
+        )
+        val remote = baseline.copy(expenses = listOf(first))
+
+        val error = runCatching {
+            SyncMerger.merge(local = baseline, baseline = baseline, remote = remote)
+        }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message?.contains("missing acknowledged records") == true)
+    }
+
+    @Test
+    fun `acknowledged baseline keeps missing record protection without timestamps`() {
+        val first = expense(id = "expense-1", amount = 100L)
+        val second = expense(id = "expense-2", amount = 50L)
+        val baseline = snapshot(first, serverTimestamp = 10L).copy(
+            expenses = listOf(first, second),
+            serverTimestamps = emptyMap(),
+        )
+        val remote = baseline.copy(expenses = listOf(first))
+
+        val error = runCatching {
+            SyncMerger.merge(local = baseline, baseline = baseline, remote = remote, baselineAcknowledged = true)
+        }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message?.contains("missing acknowledged records") == true)
+    }
+
+    @Test
     fun `duplicate record ids fail validation`() {
         val baseline = snapshot(expense(amount = 100L), serverTimestamp = 10L)
         val local = baseline.copy(expenses = baseline.expenses + baseline.expenses)

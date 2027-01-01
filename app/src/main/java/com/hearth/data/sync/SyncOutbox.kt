@@ -95,6 +95,13 @@ class SyncOutbox @Inject constructor(
         }
 
     /**
+     * Whether [baselineFor] is a Firestore acknowledgement rather than the
+     * local-only diff baseline created by [initialize].
+     */
+    suspend fun isBaselineAcknowledged(householdId: String): Boolean =
+        database.syncStateDao().getByHousehold(householdId)?.serverUpdatedAt != null
+
+    /**
      * Acknowledges only the payload that was actually uploaded. If the user
      * edited Room while the request was in flight, the new payload stays pending.
      */
@@ -121,8 +128,10 @@ class SyncOutbox @Inject constructor(
                     SyncStateEntity(
                         householdId = mutation.householdId,
                         snapshotJson = codec.encodeSnapshot(acknowledgedSnapshot),
+                        // Zero marks an acknowledgement when a legacy remote
+                        // snapshot has no server timestamps.
                         serverUpdatedAt = acknowledgedSnapshot.serverTimestamps.values.maxOrNull()
-                            ?: previousServerTimestamp,
+                            ?: previousServerTimestamp ?: 0L,
                         updatedAt = nowMillis(),
                     ),
                 )
@@ -164,12 +173,16 @@ class SyncOutbox @Inject constructor(
             ) {
                 return@withTransaction false
             }
+            val previousServerTimestamp = database.syncStateDao()
+                .getByHousehold(snapshot.household.id)?.serverUpdatedAt
             mapper.applyWithinTransaction(snapshot)
             database.syncStateDao().insert(
                 SyncStateEntity(
                     householdId = snapshot.household.id,
                     snapshotJson = codec.encodeSnapshot(snapshot),
-                    serverUpdatedAt = serverUpdatedAt,
+                    // A remote snapshot is acknowledged even when it has no
+                    // timestamps; zero preserves that distinction.
+                    serverUpdatedAt = serverUpdatedAt ?: previousServerTimestamp ?: 0L,
                     updatedAt = nowMillis(),
                 ),
             )
