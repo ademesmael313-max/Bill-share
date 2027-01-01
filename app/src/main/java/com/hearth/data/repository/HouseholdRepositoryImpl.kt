@@ -535,7 +535,7 @@ class HouseholdRepositoryImpl @Inject constructor(
             val away = database.awayPeriodDao().getByHousehold(chore.householdId).map { it.toDomain() }
             val unavailable = unavailableChoreMemberIds(
                 chore.householdId,
-                chore.effectiveRotationOrder,
+                chore,
             )
             val rotation = ChoreRotation.advanceTurn(
                 chore,
@@ -584,7 +584,7 @@ class HouseholdRepositoryImpl @Inject constructor(
             val away = database.awayPeriodDao().getByHousehold(chore.householdId).map { it.toDomain() }
             val unavailable = unavailableChoreMemberIds(
                 chore.householdId,
-                chore.effectiveRotationOrder,
+                chore,
             )
             val rotation = ChoreRotation.advanceTurn(
                 chore,
@@ -717,12 +717,14 @@ class HouseholdRepositoryImpl @Inject constructor(
     /** Removed and archived ids remain in the stored order but cannot receive turns. */
     private suspend fun unavailableChoreMemberIds(
         householdId: String,
-        rotationOrder: List<String>,
+        chore: Chore,
     ): Set<String> {
         val activeMemberIds = database.memberDao().getActiveByHousehold(householdId)
             .map { it.id }
             .toSet()
-        return rotationOrder.filter { it !in activeMemberIds }.toSet()
+        return (chore.effectiveRotationOrder + chore.assignedMemberId)
+            .filter { it.isNotBlank() && it !in activeMemberIds }
+            .toSet()
     }
 
     /**
@@ -740,7 +742,9 @@ class HouseholdRepositoryImpl @Inject constructor(
             .forEach { entity ->
                 val chore = entity.toDomain()
                 val order = chore.effectiveRotationOrder
-                val unavailable = order.filter { it !in activeMemberIds }.toSet()
+                val unavailable = (order + member.id)
+                    .filter { it.isNotBlank() && it !in activeMemberIds }
+                    .toSet()
                 val nextAssignee = ChoreRotation.nextAvailableAssignee(
                     currentAssigneeId = chore.assignedMemberId,
                     rotationOrder = order,

@@ -163,7 +163,9 @@ object ChoreRotation {
             atEpochMillis = nextDue,
             unavailableMemberIds = unavailableMemberIds,
         )
-        val pausedAssignee = chore.assignedMemberId.takeUnless { it in unavailableMemberIds }.orEmpty()
+        val pausedAssignee = chore.assignedMemberId.takeIf {
+            it !in unavailableMemberIds && (it in order || !everyoneUnavailable)
+        }.orEmpty()
         return ChoreRotationUpdate(
             assignedMemberId = available ?: pausedAssignee,
             nextDueAt = nextDue,
