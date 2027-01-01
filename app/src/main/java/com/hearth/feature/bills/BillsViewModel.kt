@@ -165,14 +165,28 @@ class BillsViewModel @Inject constructor(
             createdAt = bill.createdAt,
             updatedAt = bill.updatedAt,
         )
-        openExpenseEditor(
-            expense = expense,
-            editingExpenseId = null,
-            editingRecurringBillId = bill.id,
-            recurrenceEnabled = true,
-            recurrenceFrequency = bill.frequency,
-            customIntervalDays = bill.customIntervalDays?.toString() ?: "30",
-        )
+        try {
+            openExpenseEditor(
+                expense = expense,
+                editingExpenseId = null,
+                editingRecurringBillId = bill.id,
+                recurrenceEnabled = true,
+                recurrenceFrequency = bill.frequency,
+                customIntervalDays = bill.customIntervalDays?.toString() ?: "30",
+            )
+        } catch (error: RuntimeException) {
+            if (error !is IllegalArgumentException &&
+                error !is ArithmeticException &&
+                error !is java.time.DateTimeException
+            ) {
+                throw error
+            }
+            _uiState.update {
+                it.copy(
+                    errorMessage = "This recurring template contains invalid stored data. Delete the template instead.",
+                )
+            }
+        }
     }
 
     private fun openExpenseEditor(
